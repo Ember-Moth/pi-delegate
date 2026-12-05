@@ -156,6 +156,16 @@ async function run(task) {
   log({ kind: "scenario", scenario });
   out({ type: "agent_start" });
   out({ type: "turn_start" });
+  const model = argv.includes("--model") ? argv[argv.indexOf("--model") + 1] : undefined;
+  if (model && (process.env.FAKE_PI_UNAVAILABLE ?? "").split(",").includes(model)) {
+    // Like a subscription that ran out: the provider rejects the request before any work.
+    assistant([], "error", {
+      errorMessage:
+        "The ChatGPT user has reached their Subscription Sharing usage limit. Ask the user to try again after their usage limit resets.",
+    });
+    settle();
+    return;
+  }
   switch (scenario) {
     case "ok":
       out({ type: "message_update", assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "hm" } });

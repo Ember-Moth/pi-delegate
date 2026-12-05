@@ -154,7 +154,24 @@ max_cost_usd: 2
 你是一名专注并发和错误处理的资深审查者。……
 ```
 
-字段：`name`（默认取文件名）、`description`、`model`、`thinking`、`tools`、`extensions`（模板需要的 pi 扩展，见[你的 pi 扩展](#你的-pi-扩展)）、`isolation`、`timeout_s`、`max_turns`、`max_cost_usd`。正文是角色提示。项目里 `<repo>/.pi-delegate/profiles/` 下的模板只有在设置 `PI_DELEGATE_PROJECT_PROFILES=1` 时才加载，因为它会让仓库内容决定工具和提示词。
+字段：`name`（默认取文件名）、`description`、`extends`（基于另一个模板，正文追加到它的提示之后）、`model`（一个模型或一组备选模型）、`thinking`、`tools`、`extensions`（模板需要的 pi 扩展，见[你的 pi 扩展](#你的-pi-扩展)）、`isolation`、`timeout_s`、`max_turns`、`max_cost_usd`。正文是角色提示。项目里 `<repo>/.pi-delegate/profiles/` 下的模板只有在设置 `PI_DELEGATE_PROJECT_PROFILES=1` 时才加载，因为它会让仓库内容决定工具和提示词。
+
+## 选择模型
+
+pi-delegate 自己不挑模型，由模板决定。自定义模板用 `extends` 三行就能改掉内置模板的模型，`model` 可以写成列表：第一个优先，其余是备选。
+
+```markdown
+---
+
+extends: worker
+model: [openai-codex/gpt-6.1-terra, openai/gpt-6.1-terra, anthropic/claude-haiku-5-5]
+---
+```
+
+- **自动换模型**：任务如果在开始干活之前就因为模型不可用而失败（登录过期、订阅用量上限、限流、认证错误、模型不存在），会自动换列表里的下一个模型重试。重试任务会显示 `retry of pi-… with <model>: <model> was unavailable (…)`，等待第一个任务时会自动跟到重试的任务上。这样失败过的模型 30 分钟内会被跳过。团队成员也按同样的方式沿列表换模型，而且不算作任务的一次失败尝试。
+- **`default` 模板**（`~/.pi-delegate/profiles/default.md`）决定没指定模板的任务、以及没指定模板的团队成员用什么模型。没有它时，这些任务会用 pi 自己的默认模型（`~/.pi/agent/settings.json` 里的 `defaultModel`），可能很贵。
+- **典型配置**：负责人（Claude）只做判断，大量工作交给更便宜的模型：`scout` 用最小的模型，`worker` 用中档模型，`worker-hard`、`reviewer`、`planner` 用另一家的强模型；订阅制模型（ChatGPT、Kimi、GLM、Qwen 等套餐）排在前面，按量付费的模型放最后。`pi_profiles` 会列出每个模板的模型列表。
+- 模型来自 pi：用 `pi auth login <provider>` 登录或添加 key（见 pi 的 `docs/providers.md` 和 `docs/subscriptions.md`），或者在 `~/.pi/agent/models.json` 里添加 OpenAI、Anthropic、Google 兼容的接口。
 
 ## worktree 隔离与合并
 

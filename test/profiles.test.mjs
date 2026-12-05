@@ -86,4 +86,37 @@ describe("profiles", () => {
       assert.ok(profile.prompt.length > 100, `${profile.name} has a role prompt`);
     }
   });
+
+  test("extends builds on a lower-precedence profile of the same name, or on another profile", async () => {
+    const builtin = tempDir();
+    const user = tempDir();
+    writeFileSync(
+      join(builtin, "worker.md"),
+      "---\ndescription: builtin worker\ntools: [read, edit]\nisolation: worktree\n---\nYou are a worker.",
+    );
+    writeFileSync(join(user, "worker.md"), "---\nextends: worker\nmodel: [fast/a, cheap/b]\n---\nPrefer small diffs.");
+    writeFileSync(join(user, "worker-hard.md"), "---\nextends: worker\nmodel: strong/c\nthinking: high\n---\n");
+    writeFileSync(join(user, "orphan.md"), "---\nextends: nothing\n---\n");
+    const { profiles, errors } = await loadProfiles([
+      { dir: builtin, source: "builtin" },
+      { dir: user, source: "user" },
+    ]);
+    const worker = profiles.get("worker");
+    assert.deepEqual(worker.models, ["fast/a", "cheap/b"]);
+    assert.equal(worker.model, "fast/a");
+    assert.deepEqual(worker.tools, ["read", "edit"], "inherited");
+    assert.equal(worker.isolation, "worktree");
+    assert.equal(worker.description, "builtin worker");
+    assert.equal(worker.prompt, "You are a worker.\n\nPrefer small diffs.", "body appended to the base prompt");
+    assert.equal(worker.source, "user");
+    const hard = profiles.get("worker-hard");
+    assert.deepEqual(hard.models, ["strong/c"]);
+    assert.equal(hard.thinking, "high");
+    assert.equal(
+      hard.prompt,
+      "You are a worker.\n\nPrefer small diffs.",
+      "extends the user's worker, prompt unchanged",
+    );
+    assert.match(errors.join("\n"), /orphan\.md: extends unknown profile "nothing"/);
+  });
 });

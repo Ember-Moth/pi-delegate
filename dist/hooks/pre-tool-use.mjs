@@ -145,6 +145,7 @@ var NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 var KEYS = /* @__PURE__ */ new Set([
   "name",
   "description",
+  "extends",
   "model",
   "thinking",
   "tools",
@@ -225,6 +226,10 @@ function parseProfile(text, path, source) {
   if (isolation !== void 0 && !ISOLATION_MODES.includes(isolation)) {
     throw new Error(`isolation must be one of ${ISOLATION_MODES.join(", ")}`);
   }
+  const modelValue = fields.get("model");
+  const models = modelValue === void 0 ? void 0 : (Array.isArray(modelValue) ? modelValue : modelValue.split(",")).map((entry) => entry.trim()).filter(Boolean);
+  const parent = asString(fields, "extends");
+  if (parent !== void 0 && !NAME_PATTERN.test(parent)) throw new Error(`invalid extends "${parent}"`);
   const toolsValue = fields.get("tools");
   const tools = toolsValue === void 0 ? void 0 : (Array.isArray(toolsValue) ? toolsValue : toolsValue.split(",")).map((tool) => tool.trim()).filter(Boolean);
   if (tools?.length === 0) throw new Error("tools must not be empty");
@@ -235,7 +240,9 @@ function parseProfile(text, path, source) {
     description: asString(fields, "description") ?? "",
     source,
     path,
-    model: asString(fields, "model"),
+    extends: parent,
+    models: models?.length ? models : void 0,
+    model: models?.[0],
     thinking,
     tools,
     extensions: extensions?.length ? extensions : void 0,
@@ -246,20 +253,54 @@ function parseProfile(text, path, source) {
     prompt: body
   };
 }
+function inherit(profile, base) {
+  return {
+    ...base,
+    ...Object.fromEntries(Object.entries(profile).filter(([, value]) => value !== void 0)),
+    name: profile.name,
+    source: profile.source,
+    path: profile.path,
+    description: profile.description || base.description,
+    prompt: profile.prompt ? base.prompt ? `${base.prompt}
+
+${profile.prompt}` : profile.prompt : base.prompt
+  };
+}
 async function loadProfiles(dirs) {
   const profiles = /* @__PURE__ */ new Map();
   const errors = [];
   for (const { dir, source } of dirs) {
     if (!existsSync2(dir)) continue;
     const files = (await readdir(dir)).filter((file) => file.endsWith(".md")).sort();
+    const layer = [];
     for (const file of files) {
       const path = join2(dir, file);
       try {
-        const profile = parseProfile(await readFile(path, "utf8"), path, source);
-        profiles.set(profile.name, profile);
+        layer.push(parseProfile(await readFile(path, "utf8"), path, source));
       } catch (error) {
         errors.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
       }
+    }
+    const below = new Map(profiles);
+    for (const profile of layer) if (!profile.extends) profiles.set(profile.name, profile);
+    let pending = layer.filter((profile) => profile.extends);
+    while (pending.length > 0) {
+      const waiting = [];
+      for (const profile of pending) {
+        const parent = profile.extends ?? "";
+        if (parent !== profile.name && pending.some((other) => other !== profile && other.name === parent)) {
+          waiting.push(profile);
+          continue;
+        }
+        const base = parent === profile.name ? below.get(parent) : profiles.get(parent);
+        if (base) profiles.set(profile.name, inherit(profile, base));
+        else errors.push(`${profile.path}: extends unknown profile "${parent}"`);
+      }
+      if (waiting.length === pending.length) {
+        for (const profile of waiting) errors.push(`${profile.path}: extends forms a cycle`);
+        break;
+      }
+      pending = waiting;
     }
   }
   return { profiles, errors };
@@ -362,13 +403,15 @@ async function buildSpec(args, config, projectDir) {
   const cwd = resolveCwd(args.cwd, projectDir);
   const notes = [];
   let profile;
+  const { profiles } = await profilesFor(config, cwd);
   if (args.profile) {
-    const { profiles } = await profilesFor(config, cwd);
     profile = profiles.get(args.profile);
     if (!profile) {
       const names = [...profiles.keys()].sort().join(", ") || "none";
       throw new Error(`unknown profile "${args.profile}". Available: ${names}`);
     }
+  } else {
+    profile = profiles.get("default");
   }
   const tools = args.tools ?? profile?.tools ?? config.defaultTools;
   const writable = canWrite(tools);
@@ -405,8 +448,9 @@ async function buildSpec(args, config, projectDir) {
     task: args.task,
     cwd,
     name: args.name,
-    profile: profile?.name,
+    profile: profile && profile.name !== "default" ? profile.name : void 0,
     model: args.model ?? profile?.model ?? config.defaultModel,
+    fallbackModels: args.model ? void 0 : profile?.models?.slice(1),
     thinking: args.thinking ?? profile?.thinking,
     tools,
     extensions: profile?.extensions,

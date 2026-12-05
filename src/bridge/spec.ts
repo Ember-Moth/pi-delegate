@@ -67,13 +67,16 @@ export async function buildSpec(
   const cwd = resolveCwd(args.cwd, projectDir);
   const notes: string[] = [];
   let profile: Profile | undefined;
+  const { profiles } = await profilesFor(config, cwd);
   if (args.profile) {
-    const { profiles } = await profilesFor(config, cwd);
     profile = profiles.get(args.profile);
     if (!profile) {
       const names = [...profiles.keys()].sort().join(", ") || "none";
       throw new Error(`unknown profile "${args.profile}". Available: ${names}`);
     }
+  } else {
+    // A user's "default" profile applies to jobs that name none (for example to set cheaper models).
+    profile = profiles.get("default");
   }
 
   const tools = args.tools ?? profile?.tools ?? config.defaultTools;
@@ -113,8 +116,9 @@ export async function buildSpec(
     task: args.task,
     cwd,
     name: args.name,
-    profile: profile?.name,
+    profile: profile && profile.name !== "default" ? profile.name : undefined,
     model: args.model ?? profile?.model ?? config.defaultModel,
+    fallbackModels: args.model ? undefined : profile?.models?.slice(1),
     thinking: args.thinking ?? profile?.thinking,
     tools,
     extensions: profile?.extensions,

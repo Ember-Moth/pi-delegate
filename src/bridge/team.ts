@@ -5,7 +5,7 @@ import { basename, join, relative } from "node:path";
 import type { BridgeConfig } from "./config.ts";
 import { git, gitText } from "./git.ts";
 import type { Job } from "./job.ts";
-import { type JobManager, processAlive } from "./manager.ts";
+import { isProviderFailure, type JobManager, processAlive } from "./manager.ts";
 import { profilesFor } from "./spec.ts";
 import {
   canWrite,
@@ -143,6 +143,7 @@ export class TeamManager {
       names.add(member.name);
     }
     const { profiles } = await profilesFor(this.config, input.cwd);
+    const fallbackProfile = profiles.get("default");
     const resolved = input.members.map((member) => {
       const profile = member.profile ? profiles.get(member.profile) : undefined;
       if (member.profile && !profile) {
@@ -152,7 +153,11 @@ export class TeamManager {
       }
       const tools = member.tools ?? profile?.tools ?? DEFAULT_MEMBER_TOOLS;
       const prompt = [profile?.prompt, member.instructions].filter((part) => part?.trim()).join("\n\n");
-      return { member, profile, tools, prompt };
+      // Members without a profile take their models (only) from the user's "default" profile.
+      const models = member.model
+        ? [member.model]
+        : (profile?.models ?? (member.profile ? undefined : fallbackProfile?.models));
+      return { member, profile, tools, prompt, models };
     });
 
     const id = this.newId();
@@ -169,7 +174,7 @@ export class TeamManager {
         includeUncommitted: input.includeUncommitted,
       });
       const members: TeamMember[] = [];
-      for (const { member, profile, tools, prompt } of resolved) {
+      for (const { member, profile, tools, prompt, models } of resolved) {
         const path = join(this.config.worktreesDir, `${basename(top)}-${id}-${member.name}`);
         const branch = `${prefix}/${member.name}`;
         const prepared = await this.worktrees.prepare({
@@ -184,7 +189,9 @@ export class TeamManager {
         members.push({
           name: member.name,
           profile: profile?.name,
-          model: member.model ?? profile?.model,
+          model: models?.[0],
+          models,
+          modelIndex: 0,
           thinking: member.thinking ?? profile?.thinking,
           tools,
           systemPrompt: prompt || undefined,
@@ -616,6 +623,13 @@ export class TeamManager {
       task.updatedAt = Date.now();
     }
     const remainingS = Math.floor((team.settings.deadline - Date.now()) / 1000);
+    // Skip models that recently failed as unavailable.
+    if (member.models) {
+      let index = member.modelIndex ?? 0;
+      while (index < member.models.length - 1 && this.manager.isCooling(member.models[index])) index += 1;
+      member.modelIndex = index;
+      member.model = member.models[index];
+    }
     const gitDir = await gitPathOf(member.worktree, "--git-dir");
     const common = await gitPathOf(member.worktree, "--git-common-dir");
     const spec: JobSpec = {
@@ -749,6 +763,22 @@ export class TeamManager {
     team.spentUsd += s.usage.costUsd;
 
     const task = info.taskId ? team.tasks.find((t) => t.id === info.taskId) : undefined;
+    // An unavailable model is not the task's fault: switch the member to its next model and try again.
+    if (isProviderFailure(s) && member.models && (member.modelIndex ?? 0) < member.models.length - 1) {
+      const from = member.models[member.modelIndex ?? 0];
+      member.modelIndex = (member.modelIndex ?? 0) + 1;
+      member.model = member.models[member.modelIndex];
+      const note = `${from} unavailable (${(s.error ?? "").split("\n")[0]?.slice(0, 160)}); ${member.name} switches to ${member.model}`;
+      if (task && task.status === "in_progress") {
+        task.status = "pending";
+        task.notes.push({ at: Date.now(), by: "pi-delegate", text: note });
+      }
+      this.addLog(team, note);
+      await this.persist(team);
+      this.changed(team);
+      if (team.status === "active") await this.schedule(team);
+      return;
+    }
     if (task && task.status === "in_progress") {
       const report = s.report;
       let conflicts: string[] = [];

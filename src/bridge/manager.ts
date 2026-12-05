@@ -17,6 +17,17 @@ import { type ApplyResult, Worktrees } from "./worktree.ts";
 
 const ID_PATTERN = /^pi-[a-z0-9]{6,}$/;
 
+/** Errors that mean "this model cannot be used right now", not "the task went wrong". */
+const PROVIDER_FAILURE =
+  /usage limit|rate.?limit|quota|insufficient|expired|unauthori[sz]ed|authenticat|forbidden|\b40[13]\b|\b429\b|overloaded|not available|no api key|credential|model not found|subscription|billing/i;
+/** How long a model that failed this way is skipped when a job has fallbacks. */
+const MODEL_COOLDOWN_MS = 30 * 60 * 1000;
+
+/** Whether a job failed because its model was unavailable, before doing any work. */
+export function isProviderFailure(s: JobSnapshot): boolean {
+  return s.state === "failed" && s.toolCalls === 0 && PROVIDER_FAILURE.test(s.error ?? "");
+}
+
 export type MergeAction = "apply" | "discard" | "keep_branch";
 
 export interface FollowUpOptions {
@@ -59,6 +70,8 @@ export class JobManager {
   private readonly running = new Set<Job>();
   private readonly finishListeners = new Set<(job: Job) => void>();
   private readonly countListeners = new Set<(live: number) => void>();
+  /** Models that recently failed as unavailable, with the time until they are tried again. */
+  private readonly cooldown = new Map<string, number>();
   private shuttingDown = false;
 
   constructor(config: BridgeConfig, log: (message: string) => void) {
@@ -83,8 +96,9 @@ export class JobManager {
     return [...this.jobs.values()].filter((job) => !job.isTerminal).length;
   }
 
-  async create(spec: JobSpec, owner: JobOwner): Promise<Job> {
+  async create(requested: JobSpec, owner: JobOwner): Promise<Job> {
     if (this.shuttingDown) throw new Error("pi-delegate is shutting down");
+    const spec = this.skipCoolingModels(requested);
     const id = this.newId();
     const job = new Job(id, spec, {
       config: this.config,
@@ -320,6 +334,26 @@ export class JobManager {
     return recovered;
   }
 
+  /** Whether `model` recently failed as unavailable. */
+  isCooling(model: string | undefined): boolean {
+    return model !== undefined && (this.cooldown.get(model) ?? 0) > Date.now();
+  }
+
+  /** Remember that a model is unavailable for a while. */
+  coolDown(model: string | undefined): void {
+    if (model) this.cooldown.set(model, Date.now() + MODEL_COOLDOWN_MS);
+  }
+
+  /** Start on the first model of the list that is not cooling down. */
+  private skipCoolingModels(spec: JobSpec): JobSpec {
+    if (!spec.fallbackModels?.length || !this.isCooling(spec.model)) return spec;
+    const chain = [spec.model, ...spec.fallbackModels].filter((model): model is string => Boolean(model));
+    const index = chain.findIndex((model) => !this.isCooling(model));
+    if (index <= 0) return spec;
+    this.log(`skipping cooling model(s) ${chain.slice(0, index).join(", ")}; using ${chain[index]}`);
+    return { ...spec, model: chain[index], fallbackModels: chain.slice(index + 1) };
+  }
+
   private async onFinished(job: Job): Promise<void> {
     const snapshot = job.snapshot();
     if (!snapshot.spec.team) {
@@ -327,8 +361,41 @@ export class JobManager {
         this.log(`job ${job.id}: progress log failed: ${String(error)}`);
       });
     }
+    if (isProviderFailure(snapshot)) {
+      this.coolDown(snapshot.spec.model ?? snapshot.model);
+      if (!snapshot.spec.team && snapshot.spec.fallbackModels?.length) {
+        await this.retryWithFallback(job);
+        return;
+      }
+    }
     if (snapshot.spec.autopilot) await this.continueChain(job);
     if (snapshot.spec.team && this.teamHook) await this.teamHook(job);
+  }
+
+  /** Run the same job again on the next fallback model (same worktree, same autopilot round). */
+  private async retryWithFallback(job: Job): Promise<void> {
+    const s = job.snapshot();
+    const [model, ...rest] = s.spec.fallbackModels ?? [];
+    const error = (s.error ?? "").split("\n")[0]?.slice(0, 200) ?? "";
+    try {
+      const next = await this.create(
+        {
+          ...s.spec,
+          model,
+          fallbackModels: rest,
+          parentId: s.id,
+          rootId: s.spec.rootId ?? s.id,
+          retryOf: { jobId: s.id, model: s.spec.model ?? s.model, error },
+        },
+        job.owner,
+      );
+      await job.setChain(next.id, undefined);
+      this.log(
+        `job ${job.id}: ${s.spec.model ?? "model"} unavailable (${error}); retrying as ${next.id} with ${model}`,
+      );
+    } catch (failure) {
+      await job.setChain(undefined, `could not retry with ${model}: ${String(failure)}`);
+    }
   }
 
   /** Start the next autopilot round, or record why the chain ends. */

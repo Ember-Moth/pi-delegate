@@ -19,6 +19,16 @@ Delegate when the work is self-contained and one of these holds:
 
 Do it yourself when the task is small (a few minutes of your own work), needs the user's live input, depends on context you cannot write down, or when you would have to re-read everything pi read to trust the answer.
 
+## Large, long-running projects: stay a lean lead
+
+You are the most capable model here, and also the most expensive, the slowest, and the one whose context is scarce. In a large project, your context filling up and getting compacted is how decisions get lost and the project drifts. Spend your context on judgment, not on bulk:
+
+- **You do:** understand the goal, decide architecture and interfaces, split the work, write briefs, read compressed reports, spot-check claims, decide what to merge.
+- **pi does:** reading large parts of the code (`scout`), implementing (`worker`, `worker-hard`, teams), running long test and fix loops, plans (`planner`), reviews (`reviewer`). Their profiles run on cheaper, faster models; never pass a Claude Opus model to pi.
+- **Keep the project's state outside your context.** Maintain a short plan and a decision log in the repository (for example `docs/plan.md` and `docs/decisions.md`) and update them at milestones. The team board, autopilot progress logs, and job reports are external memory too. After a compaction or in a new session, re-read those instead of trusting what you remember.
+- **Keep what comes back small.** Ask pi for summaries with `path:line`, not file dumps. Use `pi_result` with `detail: "full"` only when you need it.
+- **Delegate whole pieces.** One well-briefed job or team task that implements a module is cheaper than many small instructions you supervise turn by turn.
+
 ## Profiles
 
 Call `pi_profiles` to see what is available. Built-in profiles:
@@ -30,7 +40,7 @@ Call `pi_profiles` to see what is available. Built-in profiles:
 | `planner`  | implementation plan grounded in the code         | read-only, bash read-only | none         |
 | `worker`   | implementing changes, running checks             | read, bash, edit, write   | git worktree |
 
-Arguments you pass to `pi_run` (model, thinking, tools, isolation, budgets) override the profile. Users can add their own profiles in `~/.pi-delegate/profiles/*.md`.
+Arguments you pass to `pi_run` (model, thinking, tools, isolation, budgets) override the profile. Users can add their own profiles in `~/.pi-delegate/profiles/*.md`; there may also be a `worker-hard` (strong model for difficult changes). Prefer profiles over passing `model`: profiles carry a list of fallback models, so a job still runs when a subscription is out of quota. Use `worker-hard` only for genuinely hard work; `worker` handles the bulk.
 
 ## Write a self-contained brief
 

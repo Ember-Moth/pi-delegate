@@ -1,6 +1,6 @@
 {
   "name": "pi-delegate",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Delegate tasks to pi sub-agents and pi teams from Claude Code: background daemon, autopilot for long tasks, teams on a shared task board, git worktree isolation, sandboxed bash, structured reports.",
   "author": {
     "name": "Ember Moth",

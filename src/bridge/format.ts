@@ -84,13 +84,18 @@ function contextLines(s: JobSnapshot): string[] {
     lines.push(
       `autopilot round ${ap.round}/${ap.maxRounds}${ap.round > 1 ? ` (chain ${s.spec.rootId})` : ""} · ends by ${new Date(ap.deadline).toISOString().slice(0, 16).replace("T", " ")} UTC${ap.freshContext ? " · fresh context per round" : ""}`,
     );
-  } else if (s.spec.parentId) {
+  } else if (s.spec.parentId && !s.spec.retryOf) {
     lines.push(`follow-up of ${s.spec.parentId} (conversation ${s.spec.rootId ?? s.spec.parentId})`);
   }
   if (s.spec.team)
     lines.push(
       `team ${s.spec.team.teamId} · member ${s.spec.team.member}${s.spec.team.taskId ? ` · task ${s.spec.team.taskId}` : ""}`,
     );
+  if (s.spec.retryOf) {
+    lines.push(
+      `retry of ${s.spec.retryOf.jobId} with ${s.spec.model ?? "another model"}: ${s.spec.retryOf.model ?? "the previous model"} was unavailable (${s.spec.retryOf.error})`,
+    );
+  }
   return lines;
 }
 
@@ -334,7 +339,7 @@ export function formatProfiles(profiles: Profile[], errors: string[]): string {
   if (profiles.length === 0) lines.push("No profiles.");
   for (const profile of profiles) {
     const settings = [
-      profile.model ? `model ${profile.model}` : "default model",
+      profile.models?.length ? `model ${profile.models.join(" → ")}` : "default model",
       profile.thinking ? `thinking ${profile.thinking}` : undefined,
       `tools ${(profile.tools ?? ["(default)"]).join(",")}`,
       profile.extensions ? `extensions ${profile.extensions.join(",")}` : undefined,

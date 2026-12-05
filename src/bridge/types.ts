@@ -32,6 +32,10 @@ export interface JobSpec {
   resumeSession?: string;
   /** Start from a copy of this pi session file. */
   forkSession?: string;
+  /** Models to try next when `model` is unavailable (expired sign-in, usage limit, ...). */
+  fallbackModels?: string[];
+  /** Set on a job that retries another one with a fallback model. */
+  retryOf?: { jobId: string; model?: string; error: string };
   /** Keep going in further rounds until the task is done (see autopilot.ts). */
   autopilot?: AutopilotState;
   /** Set for jobs a team runs for one of its members. */
@@ -248,6 +252,9 @@ export interface TeamMember {
   name: string;
   profile?: string;
   model?: string;
+  /** Model list (preferred first); the member moves down it when a model is unavailable. */
+  models?: string[];
+  modelIndex?: number;
   thinking?: ThinkingLevel;
   tools: string[];
   /** Role prompt (profile body plus instructions). */

@@ -23925,7 +23925,7 @@ function buildSystemAppend(spec, context) {
       `- You work in an isolated git worktree on branch ${context.worktree.branch}. Your changes are committed for you when you finish and the lead reviews and merges them. Do not commit, switch branches, or rewrite history yourself.`
     );
   }
-  if (spec.parentId && !spec.autopilot && !spec.team) {
+  if (spec.parentId && !spec.autopilot && !spec.team && !spec.retryOf) {
     lines.push(
       `- This is a follow-up in an existing session. The new message is the lead's next instruction; call ${REPORT_TOOL} again when you finish it.`
     );
@@ -25332,6 +25332,11 @@ async function gitPath(cwd, flag2) {
 
 // src/bridge/manager.ts
 var ID_PATTERN = /^pi-[a-z0-9]{6,}$/;
+var PROVIDER_FAILURE = /usage limit|rate.?limit|quota|insufficient|expired|unauthori[sz]ed|authenticat|forbidden|\b40[13]\b|\b429\b|overloaded|not available|no api key|credential|model not found|subscription|billing/i;
+var MODEL_COOLDOWN_MS = 30 * 60 * 1e3;
+function isProviderFailure(s) {
+  return s.state === "failed" && s.toolCalls === 0 && PROVIDER_FAILURE.test(s.error ?? "");
+}
 function processAlive(pid) {
   if (!pid) return false;
   try {
@@ -25352,6 +25357,8 @@ var JobManager = class {
   running = /* @__PURE__ */ new Set();
   finishListeners = /* @__PURE__ */ new Set();
   countListeners = /* @__PURE__ */ new Set();
+  /** Models that recently failed as unavailable, with the time until they are tried again. */
+  cooldown = /* @__PURE__ */ new Map();
   shuttingDown = false;
   constructor(config2, log) {
     this.config = config2;
@@ -25371,8 +25378,9 @@ var JobManager = class {
   get liveCount() {
     return [...this.jobs.values()].filter((job) => !job.isTerminal).length;
   }
-  async create(spec, owner) {
+  async create(requested, owner) {
     if (this.shuttingDown) throw new Error("pi-delegate is shutting down");
+    const spec = this.skipCoolingModels(requested);
     const id = this.newId();
     const job = new Job(id, spec, {
       config: this.config,
@@ -25590,6 +25598,23 @@ var JobManager = class {
     }
     return recovered;
   }
+  /** Whether `model` recently failed as unavailable. */
+  isCooling(model) {
+    return model !== void 0 && (this.cooldown.get(model) ?? 0) > Date.now();
+  }
+  /** Remember that a model is unavailable for a while. */
+  coolDown(model) {
+    if (model) this.cooldown.set(model, Date.now() + MODEL_COOLDOWN_MS);
+  }
+  /** Start on the first model of the list that is not cooling down. */
+  skipCoolingModels(spec) {
+    if (!spec.fallbackModels?.length || !this.isCooling(spec.model)) return spec;
+    const chain = [spec.model, ...spec.fallbackModels].filter((model) => Boolean(model));
+    const index = chain.findIndex((model) => !this.isCooling(model));
+    if (index <= 0) return spec;
+    this.log(`skipping cooling model(s) ${chain.slice(0, index).join(", ")}; using ${chain[index]}`);
+    return { ...spec, model: chain[index], fallbackModels: chain.slice(index + 1) };
+  }
   async onFinished(job) {
     const snapshot = job.snapshot();
     if (!snapshot.spec.team) {
@@ -25597,8 +25622,40 @@ var JobManager = class {
         this.log(`job ${job.id}: progress log failed: ${String(error2)}`);
       });
     }
+    if (isProviderFailure(snapshot)) {
+      this.coolDown(snapshot.spec.model ?? snapshot.model);
+      if (!snapshot.spec.team && snapshot.spec.fallbackModels?.length) {
+        await this.retryWithFallback(job);
+        return;
+      }
+    }
     if (snapshot.spec.autopilot) await this.continueChain(job);
     if (snapshot.spec.team && this.teamHook) await this.teamHook(job);
+  }
+  /** Run the same job again on the next fallback model (same worktree, same autopilot round). */
+  async retryWithFallback(job) {
+    const s = job.snapshot();
+    const [model, ...rest] = s.spec.fallbackModels ?? [];
+    const error2 = (s.error ?? "").split("\n")[0]?.slice(0, 200) ?? "";
+    try {
+      const next = await this.create(
+        {
+          ...s.spec,
+          model,
+          fallbackModels: rest,
+          parentId: s.id,
+          rootId: s.spec.rootId ?? s.id,
+          retryOf: { jobId: s.id, model: s.spec.model ?? s.model, error: error2 }
+        },
+        job.owner
+      );
+      await job.setChain(next.id, void 0);
+      this.log(
+        `job ${job.id}: ${s.spec.model ?? "model"} unavailable (${error2}); retrying as ${next.id} with ${model}`
+      );
+    } catch (failure3) {
+      await job.setChain(void 0, `could not retry with ${model}: ${String(failure3)}`);
+    }
   }
   /** Start the next autopilot round, or record why the chain ends. */
   async continueChain(job) {
@@ -25852,13 +25909,18 @@ function contextLines(s) {
     lines.push(
       `autopilot round ${ap.round}/${ap.maxRounds}${ap.round > 1 ? ` (chain ${s.spec.rootId})` : ""} \xB7 ends by ${new Date(ap.deadline).toISOString().slice(0, 16).replace("T", " ")} UTC${ap.freshContext ? " \xB7 fresh context per round" : ""}`
     );
-  } else if (s.spec.parentId) {
+  } else if (s.spec.parentId && !s.spec.retryOf) {
     lines.push(`follow-up of ${s.spec.parentId} (conversation ${s.spec.rootId ?? s.spec.parentId})`);
   }
   if (s.spec.team)
     lines.push(
       `team ${s.spec.team.teamId} \xB7 member ${s.spec.team.member}${s.spec.team.taskId ? ` \xB7 task ${s.spec.team.taskId}` : ""}`
     );
+  if (s.spec.retryOf) {
+    lines.push(
+      `retry of ${s.spec.retryOf.jobId} with ${s.spec.model ?? "another model"}: ${s.spec.retryOf.model ?? "the previous model"} was unavailable (${s.spec.retryOf.error})`
+    );
+  }
   return lines;
 }
 function formatChain(rounds, progressFile) {
@@ -26065,7 +26127,7 @@ function formatProfiles(profiles, errors) {
   if (profiles.length === 0) lines.push("No profiles.");
   for (const profile of profiles) {
     const settings = [
-      profile.model ? `model ${profile.model}` : "default model",
+      profile.models?.length ? `model ${profile.models.join(" \u2192 ")}` : "default model",
       profile.thinking ? `thinking ${profile.thinking}` : void 0,
       `tools ${(profile.tools ?? ["(default)"]).join(",")}`,
       profile.extensions ? `extensions ${profile.extensions.join(",")}` : void 0,
@@ -26297,6 +26359,7 @@ var NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 var KEYS = /* @__PURE__ */ new Set([
   "name",
   "description",
+  "extends",
   "model",
   "thinking",
   "tools",
@@ -26377,6 +26440,10 @@ function parseProfile(text2, path, source) {
   if (isolation !== void 0 && !ISOLATION_MODES.includes(isolation)) {
     throw new Error(`isolation must be one of ${ISOLATION_MODES.join(", ")}`);
   }
+  const modelValue = fields.get("model");
+  const models = modelValue === void 0 ? void 0 : (Array.isArray(modelValue) ? modelValue : modelValue.split(",")).map((entry) => entry.trim()).filter(Boolean);
+  const parent = asString(fields, "extends");
+  if (parent !== void 0 && !NAME_PATTERN.test(parent)) throw new Error(`invalid extends "${parent}"`);
   const toolsValue = fields.get("tools");
   const tools = toolsValue === void 0 ? void 0 : (Array.isArray(toolsValue) ? toolsValue : toolsValue.split(",")).map((tool) => tool.trim()).filter(Boolean);
   if (tools?.length === 0) throw new Error("tools must not be empty");
@@ -26387,7 +26454,9 @@ function parseProfile(text2, path, source) {
     description: asString(fields, "description") ?? "",
     source,
     path,
-    model: asString(fields, "model"),
+    extends: parent,
+    models: models?.length ? models : void 0,
+    model: models?.[0],
     thinking,
     tools,
     extensions: extensions?.length ? extensions : void 0,
@@ -26398,20 +26467,54 @@ function parseProfile(text2, path, source) {
     prompt: body
   };
 }
+function inherit(profile, base) {
+  return {
+    ...base,
+    ...Object.fromEntries(Object.entries(profile).filter(([, value]) => value !== void 0)),
+    name: profile.name,
+    source: profile.source,
+    path: profile.path,
+    description: profile.description || base.description,
+    prompt: profile.prompt ? base.prompt ? `${base.prompt}
+
+${profile.prompt}` : profile.prompt : base.prompt
+  };
+}
 async function loadProfiles(dirs) {
   const profiles = /* @__PURE__ */ new Map();
   const errors = [];
   for (const { dir, source } of dirs) {
     if (!existsSync6(dir)) continue;
     const files = (await readdir3(dir)).filter((file) => file.endsWith(".md")).sort();
+    const layer = [];
     for (const file of files) {
       const path = join7(dir, file);
       try {
-        const profile = parseProfile(await readFile5(path, "utf8"), path, source);
-        profiles.set(profile.name, profile);
+        layer.push(parseProfile(await readFile5(path, "utf8"), path, source));
       } catch (error2) {
         errors.push(`${path}: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
+    }
+    const below = new Map(profiles);
+    for (const profile of layer) if (!profile.extends) profiles.set(profile.name, profile);
+    let pending = layer.filter((profile) => profile.extends);
+    while (pending.length > 0) {
+      const waiting = [];
+      for (const profile of pending) {
+        const parent = profile.extends ?? "";
+        if (parent !== profile.name && pending.some((other) => other !== profile && other.name === parent)) {
+          waiting.push(profile);
+          continue;
+        }
+        const base = parent === profile.name ? below.get(parent) : profiles.get(parent);
+        if (base) profiles.set(profile.name, inherit(profile, base));
+        else errors.push(`${profile.path}: extends unknown profile "${parent}"`);
+      }
+      if (waiting.length === pending.length) {
+        for (const profile of waiting) errors.push(`${profile.path}: extends forms a cycle`);
+        break;
+      }
+      pending = waiting;
     }
   }
   return { profiles, errors };
@@ -26447,13 +26550,15 @@ async function buildSpec(args, config2, projectDir) {
   const cwd = resolveCwd(args.cwd, projectDir);
   const notes = [];
   let profile;
+  const { profiles } = await profilesFor(config2, cwd);
   if (args.profile) {
-    const { profiles } = await profilesFor(config2, cwd);
     profile = profiles.get(args.profile);
     if (!profile) {
       const names = [...profiles.keys()].sort().join(", ") || "none";
       throw new Error(`unknown profile "${args.profile}". Available: ${names}`);
     }
+  } else {
+    profile = profiles.get("default");
   }
   const tools = args.tools ?? profile?.tools ?? config2.defaultTools;
   const writable = canWrite(tools);
@@ -26490,8 +26595,9 @@ async function buildSpec(args, config2, projectDir) {
     task: args.task,
     cwd,
     name: args.name,
-    profile: profile?.name,
+    profile: profile && profile.name !== "default" ? profile.name : void 0,
     model: args.model ?? profile?.model ?? config2.defaultModel,
+    fallbackModels: args.model ? void 0 : profile?.models?.slice(1),
     thinking: args.thinking ?? profile?.thinking,
     tools,
     extensions: profile?.extensions,
@@ -26566,6 +26672,7 @@ var TeamManager = class {
       names.add(member.name);
     }
     const { profiles } = await profilesFor(this.config, input.cwd);
+    const fallbackProfile = profiles.get("default");
     const resolved = input.members.map((member) => {
       const profile = member.profile ? profiles.get(member.profile) : void 0;
       if (member.profile && !profile) {
@@ -26575,7 +26682,8 @@ var TeamManager = class {
       }
       const tools = member.tools ?? profile?.tools ?? DEFAULT_MEMBER_TOOLS;
       const prompt = [profile?.prompt, member.instructions].filter((part) => part?.trim()).join("\n\n");
-      return { member, profile, tools, prompt };
+      const models = member.model ? [member.model] : profile?.models ?? (member.profile ? void 0 : fallbackProfile?.models);
+      return { member, profile, tools, prompt, models };
     });
     const id = this.newId();
     const subdir = relative3(real(top), real(input.cwd));
@@ -26591,7 +26699,7 @@ var TeamManager = class {
         includeUncommitted: input.includeUncommitted
       });
       const members2 = [];
-      for (const { member, profile, tools, prompt } of resolved) {
+      for (const { member, profile, tools, prompt, models } of resolved) {
         const path = join9(this.config.worktreesDir, `${basename3(top)}-${id}-${member.name}`);
         const branch = `${prefix}/${member.name}`;
         const prepared = await this.worktrees.prepare({
@@ -26606,7 +26714,9 @@ var TeamManager = class {
         members2.push({
           name: member.name,
           profile: profile?.name,
-          model: member.model ?? profile?.model,
+          model: models?.[0],
+          models,
+          modelIndex: 0,
           thinking: member.thinking ?? profile?.thinking,
           tools,
           systemPrompt: prompt || void 0,
@@ -26995,6 +27105,12 @@ var TeamManager = class {
       task.updatedAt = Date.now();
     }
     const remainingS = Math.floor((team.settings.deadline - Date.now()) / 1e3);
+    if (member.models) {
+      let index = member.modelIndex ?? 0;
+      while (index < member.models.length - 1 && this.manager.isCooling(member.models[index])) index += 1;
+      member.modelIndex = index;
+      member.model = member.models[index];
+    }
     const gitDir = await gitPathOf(member.worktree, "--git-dir");
     const common = await gitPathOf(member.worktree, "--git-common-dir");
     const spec = {
@@ -27105,6 +27221,21 @@ var TeamManager = class {
     member.spentUsd += s.usage.costUsd;
     team.spentUsd += s.usage.costUsd;
     const task = info.taskId ? team.tasks.find((t) => t.id === info.taskId) : void 0;
+    if (isProviderFailure(s) && member.models && (member.modelIndex ?? 0) < member.models.length - 1) {
+      const from = member.models[member.modelIndex ?? 0];
+      member.modelIndex = (member.modelIndex ?? 0) + 1;
+      member.model = member.models[member.modelIndex];
+      const note = `${from} unavailable (${(s.error ?? "").split("\n")[0]?.slice(0, 160)}); ${member.name} switches to ${member.model}`;
+      if (task && task.status === "in_progress") {
+        task.status = "pending";
+        task.notes.push({ at: Date.now(), by: "pi-delegate", text: note });
+      }
+      this.addLog(team, note);
+      await this.persist(team);
+      this.changed(team);
+      if (team.status === "active") await this.schedule(team);
+      return;
+    }
     if (task && task.status === "in_progress") {
       const report = s.report;
       let conflicts = [];
@@ -28613,7 +28744,7 @@ var TOOLS = [
 ];
 
 // src/bridge/index.ts
-var VERSION = "0.5.0";
+var VERSION = "0.6.0";
 var INSTRUCTIONS = [
   "pi-delegate runs tasks on pi sub-agents: separate coding agents with their own context window and model, in a background daemon that keeps running when Claude Code closes.",
   "Single jobs: pi_run \u2192 pi_wait (returns when done or pi asks; answer with pi_respond) \u2192 read the structured report \u2192 pi_follow_up to continue. For long tasks set max_rounds (autopilot).",

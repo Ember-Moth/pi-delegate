@@ -154,7 +154,24 @@ max_cost_usd: 2
 You are a senior reviewer focused on concurrency and error handling. ...
 ```
 
-Fields: `name` (defaults to the file name), `description`, `model`, `thinking`, `tools`, `extensions` (pi extensions the profile needs, see [Your pi extensions](#your-pi-extensions)), `isolation`, `timeout_s`, `max_turns`, `max_cost_usd`. The body is the role prompt. Project profiles in `<repo>/.pi-delegate/profiles/` load only with `PI_DELEGATE_PROJECT_PROFILES=1`, because they would let repository content choose tools and prompts.
+Fields: `name` (defaults to the file name), `description`, `extends` (build on another profile; the body is appended to its prompt), `model` (one model or a list of fallbacks), `thinking`, `tools`, `extensions` (pi extensions the profile needs, see [Your pi extensions](#your-pi-extensions)), `isolation`, `timeout_s`, `max_turns`, `max_cost_usd`. The body is the role prompt. Project profiles in `<repo>/.pi-delegate/profiles/` load only with `PI_DELEGATE_PROJECT_PROFILES=1`, because they would let repository content choose tools and prompts.
+
+## Choosing models
+
+pi-delegate does not choose models itself; profiles do. A user profile can change a built-in profile's model in three lines with `extends`, and `model` can be a list: the first is preferred, the rest are fallbacks.
+
+```markdown
+---
+
+extends: worker
+model: [openai-codex/gpt-6.1-terra, openai/gpt-6.1-terra, anthropic/claude-haiku-5-5]
+---
+```
+
+- **Fallback.** When a job fails because its model is unavailable before it did any work (an expired sign-in, a subscription usage limit, a rate limit, an authentication error, an unknown model), it is retried on the next model of the list automatically. The retry shows `retry of pi-… with <model>: <model> was unavailable (…)`, and waiting on the first job follows it. A model that failed this way is skipped for 30 minutes. Team members move down their list the same way, without spending an attempt on the task.
+- **The `default` profile** (in `~/.pi-delegate/profiles/default.md`) sets the models for jobs that name no profile, and for team members without a profile. Without it, such jobs use pi's own default model (`defaultModel` in `~/.pi/agent/settings.json`), which may be expensive.
+- **A typical setup** keeps the lead (Claude) for judgment and puts the volume on cheaper models: `scout` on the smallest model, `worker` on a mid-tier model, `worker-hard`, `reviewer`, and `planner` on strong models from another family, with subscription models (ChatGPT, Kimi, GLM, Qwen plans) first and a pay-per-use model last. `pi_profiles` shows each profile's model list.
+- Models come from pi: sign in or add keys with `pi auth login <provider>` (see pi's `docs/providers.md` and `docs/subscriptions.md`), or add OpenAI-, Anthropic-, or Google-compatible endpoints in `~/.pi/agent/models.json`.
 
 ## Worktree isolation and merging
 

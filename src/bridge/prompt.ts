@@ -40,7 +40,7 @@ export function buildSystemAppend(spec: JobSpec, context: PromptContext): string
       `- You work in an isolated git worktree on branch ${context.worktree.branch}. Your changes are committed for you when you finish and the lead reviews and merges them. Do not commit, switch branches, or rewrite history yourself.`,
     );
   }
-  if (spec.parentId && !spec.autopilot && !spec.team) {
+  if (spec.parentId && !spec.autopilot && !spec.team && !spec.retryOf) {
     lines.push(
       `- This is a follow-up in an existing session. The new message is the lead's next instruction; call ${REPORT_TOOL} again when you finish it.`,
     );

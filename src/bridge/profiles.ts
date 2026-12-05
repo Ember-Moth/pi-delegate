@@ -11,6 +11,10 @@ export interface Profile {
   description: string;
   source: ProfileSource;
   path: string;
+  /** Profile this one extends: unset fields come from it, and the body is appended to its prompt. */
+  extends?: string;
+  /** Preferred model first; the rest are fallbacks when a model is unavailable (expired sign-in, usage limit, ...). */
+  models?: string[];
   model?: string;
   thinking?: ThinkingLevel;
   tools?: string[];
@@ -28,6 +32,7 @@ const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 const KEYS = new Set([
   "name",
   "description",
+  "extends",
   "model",
   "thinking",
   "tools",
@@ -121,6 +126,13 @@ export function parseProfile(text: string, path: string, source: ProfileSource):
   if (isolation !== undefined && !(ISOLATION_MODES as readonly string[]).includes(isolation)) {
     throw new Error(`isolation must be one of ${ISOLATION_MODES.join(", ")}`);
   }
+  const modelValue = fields.get("model");
+  const models =
+    modelValue === undefined
+      ? undefined
+      : (Array.isArray(modelValue) ? modelValue : modelValue.split(",")).map((entry) => entry.trim()).filter(Boolean);
+  const parent = asString(fields, "extends");
+  if (parent !== undefined && !NAME_PATTERN.test(parent)) throw new Error(`invalid extends "${parent}"`);
   const toolsValue = fields.get("tools");
   const tools =
     toolsValue === undefined
@@ -140,7 +152,9 @@ export function parseProfile(text: string, path: string, source: ProfileSource):
     description: asString(fields, "description") ?? "",
     source,
     path,
-    model: asString(fields, "model"),
+    extends: parent,
+    models: models?.length ? models : undefined,
+    model: models?.[0],
     thinking: thinking as ThinkingLevel | undefined,
     tools,
     extensions: extensions?.length ? extensions : undefined,
@@ -158,21 +172,61 @@ export interface ProfileSet {
   errors: string[];
 }
 
-/** Load profiles from directories in precedence order (later entries override earlier ones). */
+/** Fill a profile's unset fields from its base; the body is appended to the base's prompt. */
+function inherit(profile: Profile, base: Profile): Profile {
+  return {
+    ...base,
+    ...Object.fromEntries(Object.entries(profile).filter(([, value]) => value !== undefined)),
+    name: profile.name,
+    source: profile.source,
+    path: profile.path,
+    description: profile.description || base.description,
+    prompt: profile.prompt ? (base.prompt ? `${base.prompt}\n\n${profile.prompt}` : profile.prompt) : base.prompt,
+  };
+}
+
+/**
+ * Load profiles from directories in precedence order (later entries override
+ * earlier ones). `extends: <name>` builds on a profile: on the one of the
+ * same name from a lower-precedence directory (to adjust a built-in), or on
+ * any other profile.
+ */
 export async function loadProfiles(dirs: Array<{ dir: string; source: ProfileSource }>): Promise<ProfileSet> {
   const profiles = new Map<string, Profile>();
   const errors: string[] = [];
   for (const { dir, source } of dirs) {
     if (!existsSync(dir)) continue;
     const files = (await readdir(dir)).filter((file) => file.endsWith(".md")).sort();
+    const layer: Profile[] = [];
     for (const file of files) {
       const path = join(dir, file);
       try {
-        const profile = parseProfile(await readFile(path, "utf8"), path, source);
-        profiles.set(profile.name, profile);
+        layer.push(parseProfile(await readFile(path, "utf8"), path, source));
       } catch (error) {
         errors.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
       }
+    }
+    const below = new Map(profiles);
+    for (const profile of layer) if (!profile.extends) profiles.set(profile.name, profile);
+    // Resolve extends in dependency order: a profile waits for a same-layer profile it builds on.
+    let pending = layer.filter((profile) => profile.extends);
+    while (pending.length > 0) {
+      const waiting: Profile[] = [];
+      for (const profile of pending) {
+        const parent = profile.extends ?? "";
+        if (parent !== profile.name && pending.some((other) => other !== profile && other.name === parent)) {
+          waiting.push(profile);
+          continue;
+        }
+        const base = parent === profile.name ? below.get(parent) : profiles.get(parent);
+        if (base) profiles.set(profile.name, inherit(profile, base));
+        else errors.push(`${profile.path}: extends unknown profile "${parent}"`);
+      }
+      if (waiting.length === pending.length) {
+        for (const profile of waiting) errors.push(`${profile.path}: extends forms a cycle`);
+        break;
+      }
+      pending = waiting;
     }
   }
   return { profiles, errors };
