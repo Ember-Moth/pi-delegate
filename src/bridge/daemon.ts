@@ -6,15 +6,29 @@ import { processAlive } from "./manager.ts";
 import { type CallContext, Service } from "./service.ts";
 import { serveSocket } from "./socket.ts";
 
-/** Read the daemon's client token, creating it (readable only by this user) if needed. */
+/**
+ * Read the daemon's client token, creating it (readable only by this user) if
+ * needed. Creation is exclusive, so processes starting at the same moment
+ * agree on one token.
+ */
 export function ensureToken(path: string): string {
-  if (existsSync(path)) {
-    const token = readFileSync(path, "utf8").trim();
-    if (token) return token;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if (existsSync(path)) {
+      const token = readFileSync(path, "utf8").trim();
+      if (token) return token;
+      // Another process created the file and is about to write it.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      continue;
+    }
+    const token = randomBytes(24).toString("base64url");
+    try {
+      writeFileSync(path, `${token}\n`, { mode: 0o600, flag: "wx" });
+      return token;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
   }
-  const token = randomBytes(24).toString("base64url");
-  writeFileSync(path, `${token}\n`, { mode: 0o600 });
-  return token;
+  throw new Error(`could not read the pi-delegate token at ${path}`);
 }
 
 /**
@@ -108,6 +122,13 @@ export async function runDaemon(version: string): Promise<void> {
               progress: context.progress,
               signal: context.signal,
             },
+          );
+        case "watch":
+          return service.watch(
+            String(params.target),
+            String(params.session ?? ""),
+            Number(params.timeoutMs ?? 3_600_000),
+            context.signal,
           );
         case "shutdown":
           if (busy() && params.force !== true) return { stopped: false, reason: "jobs or teams are active" };

@@ -259,6 +259,15 @@ async function run(task) {
       report("done", `read messages: ${/- (Message from [^\n]+)/.exec(task)?.[1] ?? "?"}`);
       settle();
       return;
+    case "sleepy": {
+      // Finishes on its own after `param` ms (default 1500).
+      const until = Date.now() + Number(param ?? 1500);
+      while (!aborted && Date.now() < until) await sleep(20);
+      if (aborted) return settle(true);
+      report("done", "slept well");
+      settle();
+      return;
+    }
     case "redirect":
       report("done", `redirected: ${task}`);
       settle();

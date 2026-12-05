@@ -8,6 +8,7 @@ const entries = {
   "pi-bridge": "src/bridge/index.ts",
   "hooks/pre-tool-use": "src/hooks/pre-tool-use.ts",
   "hooks/stop": "src/hooks/stop.ts",
+  "hooks/rewake": "src/hooks/rewake.ts",
 };
 
 await build({

@@ -52,7 +52,8 @@ Include facts pi would otherwise rediscover (the failing command and its output,
 2. `pi_wait` blocks until the job finishes or pi needs an answer. If it returns "still running", call it again or do other work meanwhile.
 3. If pi asks something (`⏸ needs your answer`), answer with `pi_respond`. These questions are usually requests to run a risky command in the user's working copy. Approve only what the task needs; when unsure, ask the user first.
 4. Use `pi_steer` to correct a running job ("ignore the legacy/ directory", "the bug is in the parser, not the lexer"). It arrives after pi's current turn; add `interrupt: true` when pi is stuck in a long command or heading the wrong way and must change course now. Use `pi_abort` for jobs that went wrong or are no longer needed.
-5. Before you end your turn, collect or abort the jobs you started, or tell the user which ones keep running.
+5. You do not have to poll: when a job or team you started has news (finished, a question, a team completed or stalled, a message for you), you are woken automatically with an "pi-delegate: background work you delegated has news" notification. Handle it as the lead, then return to what the user wants. So after starting long work, tell the user it runs in the background and end your turn instead of waiting.
+6. Before you end your turn, abort jobs you no longer need and tell the user which ones keep running.
 
 ## Check the result
 

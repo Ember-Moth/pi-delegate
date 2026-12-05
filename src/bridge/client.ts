@@ -108,7 +108,16 @@ export class DaemonClient {
         );
       }
     }
-    const hello = await client.request<Hello>("hello", { token, version: this.version });
+    let hello: Hello;
+    try {
+      hello = await client.request<Hello>("hello", { token, version: this.version });
+    } catch {
+      // The token file may have been settled by a concurrent start after we read it.
+      hello = await client.request<Hello>("hello", {
+        token: ensureToken(this.config.tokenPath),
+        version: this.version,
+      });
+    }
     return { client, hello };
   }
 

@@ -40,6 +40,30 @@ export interface CallHooks {
 
 type Args = Record<string, unknown>;
 
+/** What a watcher (the asyncRewake hook) reports. */
+export interface WatchResult {
+  /** done/input/team: wake Claude. delivered: Claude already has it. superseded/timeout/gone: nothing to do. */
+  kind: "done" | "input" | "team" | "delivered" | "superseded" | "timeout" | "gone";
+  summary?: string;
+  text?: string;
+}
+
+/** Time to let a concurrent tool call deliver an event before a watcher reports it. */
+const WATCH_GRACE_MS = 2000;
+
+const sleepFor = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+
 function text(body: string): CallToolResult {
   return { content: [{ type: "text", text: body }] };
 }
@@ -66,6 +90,10 @@ export class Service {
   private readonly awake: KeepAwake;
   private piVersion: PiVersion = {};
   private piVersionReady: Promise<void> = Promise.resolve();
+  /** Events Claude has already seen through a tool result: done:<job>, input:<job>:<request>, team:<id>:<status>. */
+  private readonly delivered = new Set<string>();
+  /** Running watchers by session and target; a newer watcher replaces the older one. */
+  private readonly watchers = new Map<string, AbortController>();
 
   constructor(config: BridgeConfig, log: (message: string) => void, socketPath: string) {
     this.config = config;
@@ -283,9 +311,9 @@ export class Service {
     const prefix = notes.length > 0 ? `${notes.map((note) => `Note: ${note}`).join("\n")}\n\n` : "";
     if (waitS && waitS > 0) {
       const latest = await this.waitChain(job.id, waitS * 1000, hooks);
-      if (latest.isTerminal && !latest.snapshot().next) return text(prefix + (await this.render(latest.snapshot())));
+      if (latest.isSettled && !latest.snapshot().next) return text(prefix + (await this.render(latest.snapshot())));
       if (latest.hasPendingInput)
-        return text(prefix + formatProgress(latest.snapshot(), this.manager.queuePosition(latest)));
+        return text(prefix + this.progress(latest.snapshot(), this.manager.queuePosition(latest)));
     }
     return text(prefix + formatStarted(job.snapshot(), this.manager.queuePosition(job)));
   }
@@ -335,7 +363,7 @@ export class Service {
     }
     const job = await this.waitChain(latestId, timeoutS * 1000, hooks);
     const s = job.snapshot();
-    return text(job.isTerminal && !s.next ? await this.render(s) : formatProgress(s, this.manager.queuePosition(job)));
+    return text(job.isSettled && !s.next ? await this.render(s) : this.progress(s, this.manager.queuePosition(job)));
   }
 
   private async result(id: string, detail: ResultDetail): Promise<CallToolResult> {
@@ -344,14 +372,21 @@ export class Service {
     const s = live?.snapshot() ?? (await this.manager.find(latestId));
     if (!s) return failure(`unknown job: ${id}`);
     if (!TERMINAL_STATES.has(s.state)) {
-      if (live) return text(formatProgress(s, this.manager.queuePosition(live)));
+      if (live) return text(this.progress(s, this.manager.queuePosition(live)));
       return text(`${await this.render(s, detail)}\n\n⚠ This job's host process ended before it finished.`);
     }
     return text(await this.render(s, detail));
   }
 
+  /** Progress text, remembering that Claude has seen the questions in it. */
+  private progress(s: JobSnapshot, queuePosition?: number): string {
+    for (const input of s.pendingInput ?? []) this.delivered.add(`input:${s.id}:${input.id}`);
+    return formatProgress(s, queuePosition);
+  }
+
   /** Format a result, with the autopilot chain when there is one. */
   private async render(s: JobSnapshot, detail: ResultDetail = "summary"): Promise<string> {
+    if (TERMINAL_STATES.has(s.state) && !s.next) this.delivered.add(`done:${s.id}`);
     if (!s.spec.autopilot) return formatResult(s, detail);
     // A chain is the run of rounds linked by `next`; it may start at a follow-up, not the conversation root.
     const rounds: JobSnapshot[] = [s];
@@ -378,7 +413,7 @@ export class Service {
     const when = args.interrupt
       ? "pi was interrupted and continues with your message now"
       : "pi reads it after its current turn";
-    return text(`Sent to ${id}; ${when}.\n\n${formatProgress(snapshot)}`);
+    return text(`Sent to ${id}; ${when}.\n\n${this.progress(snapshot)}`);
   }
 
   private async respond(args: Args, hooks: CallHooks): Promise<CallToolResult> {
@@ -395,7 +430,7 @@ export class Service {
     if (waitS > 0) await this.waitWithProgress(job, waitS * 1000, hooks);
     const s = job.snapshot();
     return text(
-      `Answered "${input.title}".\n\n${job.isTerminal ? await this.render(s) : formatProgress(s, this.manager.queuePosition(job))}`,
+      `Answered "${input.title}".\n\n${job.isTerminal ? await this.render(s) : this.progress(s, this.manager.queuePosition(job))}`,
     );
   }
 
@@ -526,6 +561,8 @@ export class Service {
     shownMessages?: string[],
   ): Promise<string> {
     const view = this.teamView(team);
+    this.delivered.add(this.teamStateKey(team));
+    for (const { jobId, input } of view.questions) this.delivered.add(`input:${jobId}:${input.id}`);
     view.shownMessages = shownMessages;
     if (team.head !== team.base && !team.merged) {
       try {
@@ -536,5 +573,158 @@ export class Service {
       }
     }
     return formatTeam(team, view, detail);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Watching (for the asyncRewake hook)
+
+  private teamStateKey(team: TeamRecord): string {
+    const blocked = team.tasks.filter((t) => t.status === "blocked").map((t) => t.id);
+    return `team:${team.id}:${team.status}:${team.statusReason ?? ""}:${blocked.join(",")}`;
+  }
+
+  /**
+   * Wait until a job (or autopilot chain) or team has news Claude has not
+   * seen: a final result, a question, or (teams) completion, a stall, a
+   * blocked task, a message for the lead. Used by the asyncRewake hook to wake
+   * Claude. One watcher per session and target; a newer one replaces it.
+   */
+  async watch(target: string, sessionKey: string, timeoutMs: number, signal?: AbortSignal): Promise<WatchResult> {
+    const key = `${sessionKey}:${target}`;
+    this.watchers.get(key)?.abort();
+    const controller = new AbortController();
+    this.watchers.set(key, controller);
+    let timedOut = false;
+    const onOuterAbort = () => controller.abort();
+    signal?.addEventListener("abort", onOuterAbort, { once: true });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    try {
+      const result = target.startsWith("team-")
+        ? await this.watchTeam(target, controller.signal)
+        : await this.watchJob(target, controller.signal);
+      if (controller.signal.aborted && result.kind !== "done" && result.kind !== "input" && result.kind !== "team") {
+        return { kind: timedOut ? "timeout" : this.watchers.get(key) === controller ? "gone" : "superseded" };
+      }
+      return result;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onOuterAbort);
+      if (this.watchers.get(key) === controller) this.watchers.delete(key);
+    }
+  }
+
+  private async watchJob(id: string, signal: AbortSignal): Promise<WatchResult> {
+    for (;;) {
+      if (signal.aborted) return { kind: "gone" };
+      const latestId = await this.manager.latestId(id);
+      const job = this.manager.get(latestId);
+      if (!job) {
+        const record = await this.manager.find(latestId);
+        if (!record || !TERMINAL_STATES.has(record.state)) return { kind: "gone" };
+        if (this.delivered.has(`done:${latestId}`)) return { kind: "delivered" };
+        return this.jobDone(record);
+      }
+      const s = job.snapshot();
+      if (job.isSettled && !s.next) {
+        if (this.delivered.has(`done:${s.id}`)) return { kind: "delivered" };
+        await sleepFor(WATCH_GRACE_MS, signal);
+        if (signal.aborted) return { kind: "gone" };
+        if (this.delivered.has(`done:${s.id}`)) return { kind: "delivered" };
+        return this.jobDone(job.snapshot());
+      }
+      if (job.isSettled) continue; // the next autopilot round exists; follow it
+      const unseen = s.pendingInput.filter((input) => !this.delivered.has(`input:${s.id}:${input.id}`));
+      if (unseen.length > 0) {
+        await sleepFor(WATCH_GRACE_MS, signal);
+        if (signal.aborted) return { kind: "gone" };
+        const now = job.snapshot();
+        const still = now.pendingInput.filter((input) => !this.delivered.has(`input:${now.id}:${input.id}`));
+        if (still.length > 0) {
+          return {
+            kind: "input",
+            summary: `pi job ${now.id} asks: ${still[0]?.title ?? "a question"}`,
+            text: `pi job ${now.id} is waiting for your answer.\n\n${this.progress(now, this.manager.queuePosition(job))}`,
+          };
+        }
+        continue;
+      }
+      // Wait for the next relevant change: the job (round) ends, or a new question appears.
+      await new Promise<void>((resolve) => {
+        const relevant = () => {
+          const now = job.snapshot();
+          return job.isSettled || now.pendingInput.some((input) => !this.delivered.has(`input:${now.id}:${input.id}`));
+        };
+        const finish = () => {
+          off();
+          signal.removeEventListener("abort", finish);
+          resolve();
+        };
+        const off = job.onChange(() => {
+          if (relevant()) finish();
+        });
+        signal.addEventListener("abort", finish, { once: true });
+        if (relevant()) finish();
+      });
+    }
+  }
+
+  private async jobDone(s: JobSnapshot): Promise<WatchResult> {
+    const outcome = s.report
+      ? `${s.report.status}: ${(s.report.summary.split("\n")[0] ?? "").slice(0, 140)}`
+      : s.state.replace("_", " ");
+    const what = s.spec.autopilot
+      ? `pi autopilot chain ${s.spec.rootId ?? s.id} ended`
+      : `pi job ${s.id} ${s.state.replace("_", " ")}`;
+    const body = await this.render(s);
+    return { kind: "done", summary: `${what} — ${outcome}`, text: `${what}.\n\n${body}` };
+  }
+
+  private async watchTeam(id: string, signal: AbortSignal): Promise<WatchResult> {
+    for (;;) {
+      if (signal.aborted) return { kind: "gone" };
+      const team = await this.teams.get(id);
+      if (!team || team.merged) return { kind: "gone" };
+      if (this.teamNews(team)) {
+        await sleepFor(WATCH_GRACE_MS, signal);
+        if (signal.aborted) return { kind: "gone" };
+        const now = (await this.teams.get(id)) ?? team;
+        const news = this.teamNews(now);
+        if (news) {
+          const shown = now.messages.filter((m) => m.to === "lead" && !m.seen).map((m) => m.id);
+          const body = await this.renderTeam(now, "summary", shown);
+          await this.teams.markSeen(now, shown);
+          return {
+            kind: "team",
+            summary: `pi team ${now.name ?? now.id}: ${news}`,
+            text: `pi team ${now.id}: ${news}.\n\n${body}`,
+          };
+        }
+        continue;
+      }
+      if (team.status !== "active") return { kind: "gone" };
+      await this.teams.waitForChange(id, 24 * 3600 * 1000, signal);
+    }
+  }
+
+  /** What about a team Claude has not seen yet, or undefined. */
+  private teamNews(team: TeamRecord): string | undefined {
+    const unseen = team.messages.filter((m) => m.to === "lead" && !m.seen);
+    if (unseen.length > 0) return `${unseen.length} new message${unseen.length === 1 ? "" : "s"} for you`;
+    for (const member of team.members) {
+      const job = member.currentJob ? this.manager.get(member.currentJob) : undefined;
+      const question = job?.snapshot().pendingInput.find((input) => !this.delivered.has(`input:${job.id}:${input.id}`));
+      if (job && question) return `${member.name} asks: ${question.title}`;
+    }
+    const interesting =
+      team.status !== "active" ||
+      team.statusReason?.startsWith("stalled") === true ||
+      team.tasks.some((t) => t.status === "blocked");
+    if (interesting && !this.delivered.has(this.teamStateKey(team))) {
+      return team.status === "completed" ? "all tasks are done" : (team.statusReason ?? team.status);
+    }
+    return undefined;
   }
 }

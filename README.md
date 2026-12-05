@@ -105,6 +105,7 @@ Jobs and teams run in a background daemon, not inside Claude Code: closing Claud
 
 - The first tool call starts the daemon. It exits after 15 minutes without jobs, active teams, or connected sessions (`PI_DELEGATE_DAEMON_IDLE_S`).
 - When the plugin is updated or `PI_DELEGATE_*` settings change, an idle daemon is replaced automatically; a busy one keeps serving (results carry a note) until its work is done.
+- When work finishes or needs Claude, Claude is woken automatically (see [Claude Code hooks](#claude-code-hooks)).
 - Running worktree jobs are committed every 10 minutes (`PI_DELEGATE_CHECKPOINT_MIN`), and every autopilot round ends with a commit.
 - After a crash or reboot, jobs that were running are marked `interrupted` and their worktree work is committed; continue them with `pi_follow_up`. Teams that were working are paused; continue with `pi_team_resume`.
 - While work runs, macOS is kept from idle sleep (`caffeinate -i`; closing the lid still sleeps). Long jobs, chains, and teams send desktop notifications when they finish or need you.
@@ -200,6 +201,7 @@ Delegated pi starts with `--no-extensions`: your global pi extensions do not loa
 
 ## Claude Code hooks
 
+- **Wake-up (PostToolUse, `asyncRewake`)**: after Claude starts, waits on, answers, or steers a job, or creates or checks a team, a background hook keeps watching it and wakes Claude when there is news Claude has not seen: the job or autopilot chain finished, pi asks a question, or the team completed, stalled, blocked a task, or messaged the lead. Claude gets the result as an automatic notification and handles it, so it does not have to poll; you see a one-line notice in the terminal. If Claude already received the news through a tool result (for example a `pi_wait` that was running), it is not woken. Each session has one watcher per job or team. Watchers need the daemon, stop after 24 hours (`PI_DELEGATE_REWAKE_TIMEOUT_S`), and stay off in unattended runs (`claude -p`); `PI_DELEGATE_REWAKE=0` disables them.
 - **PreToolUse**: allows the read-only status tools (`pi_wait`, `pi_result`, `pi_jobs`, `pi_profiles`, `pi_team_status`) without a permission prompt. It asks you before a job may edit files without worktree isolation, and before Claude approves a request from pi (`pi_respond` with `confirmed: true`). Set `PI_DELEGATE_AUTO_ALLOW=safe` to also allow read-only and isolated jobs, steering, aborts, and team coordination, or `off` to allow nothing automatically. Everything else goes through Claude Code's normal permission rules.
 - **Stop**: when Claude ends its turn while jobs or teams it started in this session are still running, waiting for an answer, completed with unmerged work, or carrying new messages for it, Claude is reminded once per job (or team) and situation.
 

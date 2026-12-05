@@ -1,5 +1,5 @@
 {
-  "description": "pi-delegate: allow read-only status tools, ask before unisolated write jobs and before approving pi's requests, remind about unfinished jobs when Claude stops",
+  "description": "pi-delegate: allow read-only status tools, ask before unisolated write jobs and before approving pi's requests, wake Claude when delegated work finishes or needs it (asyncRewake), remind about unfinished work when Claude stops",
   "hooks": {
     "PreToolUse": [
       {
@@ -20,6 +20,21 @@
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/mcp/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/dist/hooks/stop.mjs\"",
             "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__plugin_pi-delegate_pi__(pi_run|pi_follow_up|pi_wait|pi_respond|pi_steer|pi_team_create|pi_team_resume|pi_team_status|pi_team_tasks|pi_team_message)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/mcp/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/dist/hooks/rewake.mjs\"",
+            "asyncRewake": true,
+            "timeout": 86400,
+            "rewakeMessage": "pi-delegate: background work you delegated has news (this is an automatic notification, not a message from the user). Act on it as the lead: verify and use the result, answer pi's question with pi_respond, or review and merge. Then continue with the user's current request, or wait for the user if there is none:",
+            "rewakeSummary": "pi-delegate update"
           }
         ]
       }

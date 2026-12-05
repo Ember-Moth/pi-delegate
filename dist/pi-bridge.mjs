@@ -24612,6 +24612,8 @@ var Job = class {
   listeners = /* @__PURE__ */ new Set();
   timeoutTimer;
   finishing;
+  /** Terminal and its follow-up work (next autopilot round, team update) is in place. */
+  settledFlag = false;
   events;
   stderr;
   persistChain = Promise.resolve();
@@ -24633,6 +24635,13 @@ var Job = class {
   get isTerminal() {
     return TERMINAL_STATES.has(this.state);
   }
+  /**
+   * Finished for waiters: terminal, and any next autopilot round is linked.
+   * (A job turns terminal a moment before onFinished links the next round.)
+   */
+  get isSettled() {
+    return this.settledFlag;
+  }
   get currentState() {
     return this.state;
   }
@@ -24646,7 +24655,7 @@ var Job = class {
   }
   /** Resolves when the job finishes, a dialog needs an answer, the timeout passes, or `signal` aborts. */
   waitForAttention(timeoutMs, signal) {
-    const check = () => this.isTerminal ? "done" : this.hasPendingInput ? "input" : void 0;
+    const check = () => this.settledFlag ? "done" : this.hasPendingInput ? "input" : void 0;
     const now = check();
     if (now) return Promise.resolve(now);
     return new Promise((resolvePromise) => {
@@ -24667,14 +24676,14 @@ var Job = class {
   }
   /** Resolves true once terminal, false on timeout. */
   async waitUntilDone(timeoutMs) {
-    if (this.isTerminal) return true;
+    if (this.settledFlag) return true;
     return new Promise((resolvePromise) => {
       const timer = setTimeout(() => {
         off();
         resolvePromise(false);
       }, timeoutMs);
       const off = this.onChange(() => {
-        if (!this.isTerminal) return;
+        if (!this.settledFlag) return;
         clearTimeout(timer);
         off();
         resolvePromise(true);
@@ -25240,6 +25249,7 @@ ${tail}` : ""}`;
     } catch (error2) {
       this.deps.log(`job ${this.id}: onFinished failed: ${String(error2)}`);
     }
+    this.settledFlag = true;
     this.notify();
     this.deps.onSettled(this);
   }
@@ -27344,6 +27354,18 @@ function messagePrompt(team, member, inbox) {
 }
 
 // src/bridge/service.ts
+var WATCH_GRACE_MS = 2e3;
+var sleepFor = (ms, signal) => new Promise((resolve4) => {
+  const timer = setTimeout(resolve4, ms);
+  signal?.addEventListener(
+    "abort",
+    () => {
+      clearTimeout(timer);
+      resolve4();
+    },
+    { once: true }
+  );
+});
 function text(body) {
   return { content: [{ type: "text", text: body }] };
 }
@@ -27362,6 +27384,10 @@ var Service = class {
   awake;
   piVersion = {};
   piVersionReady = Promise.resolve();
+  /** Events Claude has already seen through a tool result: done:<job>, input:<job>:<request>, team:<id>:<status>. */
+  delivered = /* @__PURE__ */ new Set();
+  /** Running watchers by session and target; a newer watcher replaces the older one. */
+  watchers = /* @__PURE__ */ new Map();
   constructor(config2, log, socketPath) {
     this.config = config2;
     this.log = log;
@@ -27565,9 +27591,9 @@ Latest instruction from the lead: ${String(args.message)}` : String(args.message
 ` : "";
     if (waitS && waitS > 0) {
       const latest = await this.waitChain(job.id, waitS * 1e3, hooks);
-      if (latest.isTerminal && !latest.snapshot().next) return text(prefix + await this.render(latest.snapshot()));
+      if (latest.isSettled && !latest.snapshot().next) return text(prefix + await this.render(latest.snapshot()));
       if (latest.hasPendingInput)
-        return text(prefix + formatProgress(latest.snapshot(), this.manager.queuePosition(latest)));
+        return text(prefix + this.progress(latest.snapshot(), this.manager.queuePosition(latest)));
     }
     return text(prefix + formatStarted(job.snapshot(), this.manager.queuePosition(job)));
   }
@@ -27614,7 +27640,7 @@ Latest instruction from the lead: ${String(args.message)}` : String(args.message
     }
     const job = await this.waitChain(latestId, timeoutS * 1e3, hooks);
     const s = job.snapshot();
-    return text(job.isTerminal && !s.next ? await this.render(s) : formatProgress(s, this.manager.queuePosition(job)));
+    return text(job.isSettled && !s.next ? await this.render(s) : this.progress(s, this.manager.queuePosition(job)));
   }
   async result(id, detail) {
     const latestId = await this.manager.latestId(id);
@@ -27622,15 +27648,21 @@ Latest instruction from the lead: ${String(args.message)}` : String(args.message
     const s = live?.snapshot() ?? await this.manager.find(latestId);
     if (!s) return failure2(`unknown job: ${id}`);
     if (!TERMINAL_STATES.has(s.state)) {
-      if (live) return text(formatProgress(s, this.manager.queuePosition(live)));
+      if (live) return text(this.progress(s, this.manager.queuePosition(live)));
       return text(`${await this.render(s, detail)}
 
 \u26A0 This job's host process ended before it finished.`);
     }
     return text(await this.render(s, detail));
   }
+  /** Progress text, remembering that Claude has seen the questions in it. */
+  progress(s, queuePosition) {
+    for (const input of s.pendingInput ?? []) this.delivered.add(`input:${s.id}:${input.id}`);
+    return formatProgress(s, queuePosition);
+  }
   /** Format a result, with the autopilot chain when there is one. */
   async render(s, detail = "summary") {
+    if (TERMINAL_STATES.has(s.state) && !s.next) this.delivered.add(`done:${s.id}`);
     if (!s.spec.autopilot) return formatResult(s, detail);
     const rounds = [s];
     let back = s;
@@ -27655,7 +27687,7 @@ Latest instruction from the lead: ${String(args.message)}` : String(args.message
     const when = args.interrupt ? "pi was interrupted and continues with your message now" : "pi reads it after its current turn";
     return text(`Sent to ${id}; ${when}.
 
-${formatProgress(snapshot)}`);
+${this.progress(snapshot)}`);
   }
   async respond(args, hooks) {
     const given = [args.confirmed !== void 0, args.value !== void 0, args.cancel === true].filter(Boolean).length;
@@ -27668,7 +27700,7 @@ ${formatProgress(snapshot)}`);
     return text(
       `Answered "${input.title}".
 
-${job.isTerminal ? await this.render(s) : formatProgress(s, this.manager.queuePosition(job))}`
+${job.isTerminal ? await this.render(s) : this.progress(s, this.manager.queuePosition(job))}`
     );
   }
   async abort(id, reason) {
@@ -27781,6 +27813,8 @@ ${team ? await this.renderTeam(team) : ""}`);
   }
   async renderTeam(team, detail = "summary", shownMessages) {
     const view = this.teamView(team);
+    this.delivered.add(this.teamStateKey(team));
+    for (const { jobId, input } of view.questions) this.delivered.add(`input:${jobId}:${input.id}`);
     view.shownMessages = shownMessages;
     if (team.head !== team.base && !team.merged) {
       try {
@@ -27790,6 +27824,148 @@ ${team ? await this.renderTeam(team) : ""}`);
       }
     }
     return formatTeam(team, view, detail);
+  }
+  // ---------------------------------------------------------------------------
+  // Watching (for the asyncRewake hook)
+  teamStateKey(team) {
+    const blocked = team.tasks.filter((t) => t.status === "blocked").map((t) => t.id);
+    return `team:${team.id}:${team.status}:${team.statusReason ?? ""}:${blocked.join(",")}`;
+  }
+  /**
+   * Wait until a job (or autopilot chain) or team has news Claude has not
+   * seen: a final result, a question, or (teams) completion, a stall, a
+   * blocked task, a message for the lead. Used by the asyncRewake hook to wake
+   * Claude. One watcher per session and target; a newer one replaces it.
+   */
+  async watch(target, sessionKey, timeoutMs, signal) {
+    const key = `${sessionKey}:${target}`;
+    this.watchers.get(key)?.abort();
+    const controller = new AbortController();
+    this.watchers.set(key, controller);
+    let timedOut = false;
+    const onOuterAbort = () => controller.abort();
+    signal?.addEventListener("abort", onOuterAbort, { once: true });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    try {
+      const result = target.startsWith("team-") ? await this.watchTeam(target, controller.signal) : await this.watchJob(target, controller.signal);
+      if (controller.signal.aborted && result.kind !== "done" && result.kind !== "input" && result.kind !== "team") {
+        return { kind: timedOut ? "timeout" : this.watchers.get(key) === controller ? "gone" : "superseded" };
+      }
+      return result;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onOuterAbort);
+      if (this.watchers.get(key) === controller) this.watchers.delete(key);
+    }
+  }
+  async watchJob(id, signal) {
+    for (; ; ) {
+      if (signal.aborted) return { kind: "gone" };
+      const latestId = await this.manager.latestId(id);
+      const job = this.manager.get(latestId);
+      if (!job) {
+        const record2 = await this.manager.find(latestId);
+        if (!record2 || !TERMINAL_STATES.has(record2.state)) return { kind: "gone" };
+        if (this.delivered.has(`done:${latestId}`)) return { kind: "delivered" };
+        return this.jobDone(record2);
+      }
+      const s = job.snapshot();
+      if (job.isSettled && !s.next) {
+        if (this.delivered.has(`done:${s.id}`)) return { kind: "delivered" };
+        await sleepFor(WATCH_GRACE_MS, signal);
+        if (signal.aborted) return { kind: "gone" };
+        if (this.delivered.has(`done:${s.id}`)) return { kind: "delivered" };
+        return this.jobDone(job.snapshot());
+      }
+      if (job.isSettled) continue;
+      const unseen = s.pendingInput.filter((input) => !this.delivered.has(`input:${s.id}:${input.id}`));
+      if (unseen.length > 0) {
+        await sleepFor(WATCH_GRACE_MS, signal);
+        if (signal.aborted) return { kind: "gone" };
+        const now = job.snapshot();
+        const still = now.pendingInput.filter((input) => !this.delivered.has(`input:${now.id}:${input.id}`));
+        if (still.length > 0) {
+          return {
+            kind: "input",
+            summary: `pi job ${now.id} asks: ${still[0]?.title ?? "a question"}`,
+            text: `pi job ${now.id} is waiting for your answer.
+
+${this.progress(now, this.manager.queuePosition(job))}`
+          };
+        }
+        continue;
+      }
+      await new Promise((resolve4) => {
+        const relevant = () => {
+          const now = job.snapshot();
+          return job.isSettled || now.pendingInput.some((input) => !this.delivered.has(`input:${now.id}:${input.id}`));
+        };
+        const finish = () => {
+          off();
+          signal.removeEventListener("abort", finish);
+          resolve4();
+        };
+        const off = job.onChange(() => {
+          if (relevant()) finish();
+        });
+        signal.addEventListener("abort", finish, { once: true });
+        if (relevant()) finish();
+      });
+    }
+  }
+  async jobDone(s) {
+    const outcome = s.report ? `${s.report.status}: ${(s.report.summary.split("\n")[0] ?? "").slice(0, 140)}` : s.state.replace("_", " ");
+    const what = s.spec.autopilot ? `pi autopilot chain ${s.spec.rootId ?? s.id} ended` : `pi job ${s.id} ${s.state.replace("_", " ")}`;
+    const body = await this.render(s);
+    return { kind: "done", summary: `${what} \u2014 ${outcome}`, text: `${what}.
+
+${body}` };
+  }
+  async watchTeam(id, signal) {
+    for (; ; ) {
+      if (signal.aborted) return { kind: "gone" };
+      const team = await this.teams.get(id);
+      if (!team || team.merged) return { kind: "gone" };
+      if (this.teamNews(team)) {
+        await sleepFor(WATCH_GRACE_MS, signal);
+        if (signal.aborted) return { kind: "gone" };
+        const now = await this.teams.get(id) ?? team;
+        const news = this.teamNews(now);
+        if (news) {
+          const shown = now.messages.filter((m) => m.to === "lead" && !m.seen).map((m) => m.id);
+          const body = await this.renderTeam(now, "summary", shown);
+          await this.teams.markSeen(now, shown);
+          return {
+            kind: "team",
+            summary: `pi team ${now.name ?? now.id}: ${news}`,
+            text: `pi team ${now.id}: ${news}.
+
+${body}`
+          };
+        }
+        continue;
+      }
+      if (team.status !== "active") return { kind: "gone" };
+      await this.teams.waitForChange(id, 24 * 3600 * 1e3, signal);
+    }
+  }
+  /** What about a team Claude has not seen yet, or undefined. */
+  teamNews(team) {
+    const unseen = team.messages.filter((m) => m.to === "lead" && !m.seen);
+    if (unseen.length > 0) return `${unseen.length} new message${unseen.length === 1 ? "" : "s"} for you`;
+    for (const member of team.members) {
+      const job = member.currentJob ? this.manager.get(member.currentJob) : void 0;
+      const question = job?.snapshot().pendingInput.find((input) => !this.delivered.has(`input:${job.id}:${input.id}`));
+      if (job && question) return `${member.name} asks: ${question.title}`;
+    }
+    const interesting = team.status !== "active" || team.statusReason?.startsWith("stalled") === true || team.tasks.some((t) => t.status === "blocked");
+    if (interesting && !this.delivered.has(this.teamStateKey(team))) {
+      return team.status === "completed" ? "all tasks are done" : team.statusReason ?? team.status;
+    }
+    return void 0;
   }
 };
 
@@ -27924,14 +28100,23 @@ var SocketClient = class _SocketClient {
 
 // src/bridge/daemon.ts
 function ensureToken(path) {
-  if (existsSync10(path)) {
-    const token2 = readFileSync(path, "utf8").trim();
-    if (token2) return token2;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if (existsSync10(path)) {
+      const token2 = readFileSync(path, "utf8").trim();
+      if (token2) return token2;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      continue;
+    }
+    const token = randomBytes3(24).toString("base64url");
+    try {
+      writeFileSync(path, `${token}
+`, { mode: 384, flag: "wx" });
+      return token;
+    } catch (error2) {
+      if (error2.code !== "EEXIST") throw error2;
+    }
   }
-  const token = randomBytes3(24).toString("base64url");
-  writeFileSync(path, `${token}
-`, { mode: 384 });
-  return token;
+  throw new Error(`could not read the pi-delegate token at ${path}`);
 }
 async function runDaemon(version2) {
   const config2 = loadConfig();
@@ -28012,6 +28197,13 @@ async function runDaemon(version2) {
               progress: context.progress,
               signal: context.signal
             }
+          );
+        case "watch":
+          return service.watch(
+            String(params.target),
+            String(params.session ?? ""),
+            Number(params.timeoutMs ?? 36e5),
+            context.signal
           );
         case "shutdown":
           if (busy() && params.force !== true) return { stopped: false, reason: "jobs or teams are active" };
@@ -28117,7 +28309,15 @@ ${result.content[0].text}` };
         );
       }
     }
-    const hello = await client.request("hello", { token, version: this.version });
+    let hello;
+    try {
+      hello = await client.request("hello", { token, version: this.version });
+    } catch {
+      hello = await client.request("hello", {
+        token: ensureToken(this.config.tokenPath),
+        version: this.version
+      });
+    }
     return { client, hello };
   }
   spawnDaemon() {
@@ -28413,7 +28613,7 @@ var TOOLS = [
 ];
 
 // src/bridge/index.ts
-var VERSION = "0.4.0";
+var VERSION = "0.5.0";
 var INSTRUCTIONS = [
   "pi-delegate runs tasks on pi sub-agents: separate coding agents with their own context window and model, in a background daemon that keeps running when Claude Code closes.",
   "Single jobs: pi_run \u2192 pi_wait (returns when done or pi asks; answer with pi_respond) \u2192 read the structured report \u2192 pi_follow_up to continue. For long tasks set max_rounds (autopilot).",

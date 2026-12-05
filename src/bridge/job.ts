@@ -143,6 +143,8 @@ export class Job {
   private readonly listeners = new Set<() => void>();
   private timeoutTimer: NodeJS.Timeout | undefined;
   private finishing: Promise<void> | undefined;
+  /** Terminal and its follow-up work (next autopilot round, team update) is in place. */
+  private settledFlag = false;
   private events: WriteStream | undefined;
   private stderr: WriteStream | undefined;
   private persistChain: Promise<void> = Promise.resolve();
@@ -168,6 +170,14 @@ export class Job {
     return TERMINAL_STATES.has(this.state);
   }
 
+  /**
+   * Finished for waiters: terminal, and any next autopilot round is linked.
+   * (A job turns terminal a moment before onFinished links the next round.)
+   */
+  get isSettled(): boolean {
+    return this.settledFlag;
+  }
+
   get currentState(): JobState {
     return this.state;
   }
@@ -184,7 +194,7 @@ export class Job {
 
   /** Resolves when the job finishes, a dialog needs an answer, the timeout passes, or `signal` aborts. */
   waitForAttention(timeoutMs: number, signal?: AbortSignal): Promise<Attention> {
-    const check = (): Attention | undefined => (this.isTerminal ? "done" : this.hasPendingInput ? "input" : undefined);
+    const check = (): Attention | undefined => (this.settledFlag ? "done" : this.hasPendingInput ? "input" : undefined);
     const now = check();
     if (now) return Promise.resolve(now);
     return new Promise((resolvePromise) => {
@@ -206,14 +216,14 @@ export class Job {
 
   /** Resolves true once terminal, false on timeout. */
   async waitUntilDone(timeoutMs: number): Promise<boolean> {
-    if (this.isTerminal) return true;
+    if (this.settledFlag) return true;
     return new Promise((resolvePromise) => {
       const timer = setTimeout(() => {
         off();
         resolvePromise(false);
       }, timeoutMs);
       const off = this.onChange(() => {
-        if (!this.isTerminal) return;
+        if (!this.settledFlag) return;
         clearTimeout(timer);
         off();
         resolvePromise(true);
@@ -845,6 +855,7 @@ export class Job {
     } catch (error) {
       this.deps.log(`job ${this.id}: onFinished failed: ${String(error)}`);
     }
+    this.settledFlag = true;
     this.notify();
     this.deps.onSettled(this);
   }

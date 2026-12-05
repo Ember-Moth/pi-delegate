@@ -105,6 +105,7 @@ claude plugin update pi-delegate@pi-delegate
 
 - 第一次调用工具时启动守护进程。连续 15 分钟没有任务、没有活跃团队、没有会话连接时自动退出（`PI_DELEGATE_DAEMON_IDLE_S`）。
 - 插件更新或 `PI_DELEGATE_*` 设置变化时，空闲的守护进程会自动替换；忙碌的会继续服务（结果里会附一条说明），等手头的工作做完再换。
+- 工作完成或需要 Claude 处理时，会自动唤醒 Claude（见 [Claude Code hooks](#claude-code-hooks)）。
 - 正在运行的 worktree 任务每 10 分钟自动提交一次存档（`PI_DELEGATE_CHECKPOINT_MIN`），每一轮自动续跑结束时也会提交。
 - 崩溃或重启之后，原本在运行的任务会标记为 `interrupted`，它们 worktree 里的工作会被提交，用 `pi_follow_up` 接着做；原本在工作的团队会暂停，用 `pi_team_resume` 继续。
 - 有任务在跑时，macOS 不会进入闲置睡眠（`caffeinate -i`；合盖仍会睡眠）。长任务、续跑链和团队在完成或需要你处理时会发桌面通知。
@@ -200,6 +201,7 @@ max_cost_usd: 2
 
 ## Claude Code hooks
 
+- **唤醒（PostToolUse，`asyncRewake`）**：Claude 启动、等待、回答或纠偏一个任务，或者创建、查看一个团队之后，后台 hook 会继续盯着它，一旦有 Claude 还没看到的新情况就唤醒 Claude：任务或自动续跑链完成了、pi 提出问题，或团队完成、卡住、有任务 blocked、给负责人发了消息。Claude 会收到一条自动通知并处理结果，不需要轮询；你会在终端里看到一行提示。如果 Claude 已经通过工具结果拿到了这个消息（比如正在运行的 `pi_wait`），就不会再唤醒。每个会话对每个任务或团队只保留一个监视者。监视需要守护进程，24 小时后自动停止（`PI_DELEGATE_REWAKE_TIMEOUT_S`），在无人值守的运行（`claude -p`）里不启用；`PI_DELEGATE_REWAKE=0` 可关闭。
 - **PreToolUse**：查看状态的只读工具（`pi_wait`、`pi_result`、`pi_jobs`、`pi_profiles`、`pi_team_status`）免确认放行。任务要在没有 worktree 隔离的情况下改文件时、以及 Claude 要批准 pi 的请求（`pi_respond` 且 `confirmed: true`）时，会先问你。`PI_DELEGATE_AUTO_ALLOW=safe` 还会放行只读和隔离任务、纠偏、中止和团队协调；`off` 则什么都不自动放行。其余情况走 Claude Code 正常的权限规则。
 - **Stop**：Claude 结束这一轮时，如果它在本会话里启动的任务或团队还在运行、在等回答、已完成但工作没合并，或有给它的新消息，会提醒 Claude。每个任务（或团队）的每种情况只提醒一次。
 
