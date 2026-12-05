@@ -1,0 +1,90 @@
+---
+
+name: pi-delegation
+description: How and when to delegate work to pi sub-agents with the pi-delegate tools (pi_run, pi_wait, pi_respond, pi_steer, pi_follow_up, pi_merge). Use when a task would flood your context (broad codebase investigation), benefits from an independent second opinion or a different model (code review), can run in parallel with your own work, or is a self-contained implementation that can happen in an isolated git worktree.
+---
+
+# Delegating to pi sub-agents
+
+pi is a separate coding agent. Each job runs in its own process with its own context window and model and ends with a structured report. You stay the lead: you decide what to delegate, check what comes back, and own the result.
+
+## When to delegate
+
+Delegate when the work is self-contained and one of these holds:
+
+- **It would flood your context**: "find every place that handles X", tracing a call path through many files, reading a large module to answer one question. Use `scout`.
+- **A second opinion helps**: review your own changes before you call them done. Use `reviewer`, ideally with a different model than yours (for example `openai/gpt-5.4:high`).
+- **It can run in parallel**: start several jobs, keep working, collect results later.
+- **It is a well-specified implementation** you would otherwise do step by step: a mechanical refactor, a test suite for an existing module, a fix with a clear reproduction. Use `worker`; it runs in an isolated git worktree.
+
+Do it yourself when the task is small (a few minutes of your own work), needs the user's live input, depends on context you cannot write down, or when you would have to re-read everything pi read to trust the answer.
+
+## Profiles
+
+Call `pi_profiles` to see what is available. Built-in profiles:
+
+| Profile    | Use for                                          | Tools                     | Isolation    |
+| ---------- | ------------------------------------------------ | ------------------------- | ------------ |
+| `scout`    | fast recon, compressed context                   | read-only, bash read-only | none         |
+| `reviewer` | independent review with severity-ranked findings | read-only, bash read-only | none         |
+| `planner`  | implementation plan grounded in the code         | read-only, bash read-only | none         |
+| `worker`   | implementing changes, running checks             | read, bash, edit, write   | git worktree |
+
+Arguments you pass to `pi_run` (model, thinking, tools, isolation, budgets) override the profile. Users can add their own profiles in `~/.pi-delegate/profiles/*.md`.
+
+## Write a self-contained brief
+
+pi cannot ask open questions while it works, and it has none of your conversation. Write the task the way you would brief a capable contractor who has never seen the project:
+
+```
+Goal: <one sentence: what outcome you need>
+Context: <relevant paths, symbols, what you already know or ruled out, constraints>
+Scope: <what to touch and what not to touch>
+Done when: <observable criteria: tests pass, question answered, file:line list produced>
+Report: <what you need back: e.g. "each call site with path:line and whether it handles null">
+```
+
+Include facts pi would otherwise rediscover (the failing command and its output, the design decision you made). Name the checks to run. For reviews, say what the change is supposed to do and how to see it (for example `git diff main...HEAD`).
+
+## Run, wait, and answer
+
+1. `pi_run` returns a job id at once (or the result, with `wait_s`). Start several jobs before waiting when they are independent.
+2. `pi_wait` blocks until the job finishes or pi needs an answer. If it returns "still running", call it again or do other work meanwhile.
+3. If pi asks something (`⏸ needs your answer`), answer with `pi_respond`. These questions are usually requests to run a risky command in the user's working copy. Approve only what the task needs; when unsure, ask the user first.
+4. Use `pi_steer` to correct a running job ("ignore the legacy/ directory", "the bug is in the parser, not the lexer"). It arrives after pi's current turn; add `interrupt: true` when pi is stuck in a long command or heading the wrong way and must change course now. Use `pi_abort` for jobs that went wrong or are no longer needed.
+5. Before you end your turn, collect or abort the jobs you started, or tell the user which ones keep running.
+
+## Check the result
+
+A report is a claim, not a fact:
+
+- Spot-check findings: open the cited `path:line` and confirm the problem exists before you act on it or repeat it to the user.
+- For implementation jobs, look at the diff and run the tests yourself. The result lists the files pi changed as observed from its tool calls; compare them with the report.
+- If the report status is `partial` or `blocked`, read `next_steps` and `open_questions`, then decide: answer and `pi_follow_up`, finish the work yourself, or stop.
+- `pi_result` with `detail: "full"` shows pi's last message, the activity log, and stderr when something is unclear.
+
+## Worktree jobs and merging
+
+Write-capable jobs (with `edit` or `write`) run in a git worktree on branch `pi-delegate/<job id>` by default, starting from HEAD plus your uncommitted changes. Your working tree is untouched until you merge:
+
+1. Review: the result shows the changed files and a `git diff <base> <branch>` command.
+2. Iterate if needed: `pi_follow_up` continues the same pi session in the same worktree ("the test for empty input fails; fix it").
+3. Decide with `pi_merge`:
+   - `apply`: patch the changes into the working tree (unstaged) and remove the worktree. On conflicts, resolve the markers in the listed files.
+   - `keep_branch`: keep the branch for a manual merge.
+   - `discard`: throw the work away.
+4. After applying, run the tests in the real working tree.
+
+Use `isolation: "none"` only when the user wants pi to edit the working copy directly; the hook asks the user to confirm.
+
+## Follow-ups
+
+`pi_follow_up` sends a new instruction to a finished job's session. pi keeps its full context, so a follow-up is cheaper and better than a fresh job for "now also handle X" or "address these review findings". Each follow-up gets a new job id in the same conversation.
+
+## Cost and limits
+
+- Pick the cheapest model that can do the job: fast models for scouting, strong models for reviews and tricky implementations.
+- Set `max_turns` or `max_cost_usd` for open-ended tasks; at the budget pi is told to wrap up and report.
+- `timeout_s` is a hard stop (default 30 minutes).
+- pi's bash runs in an OS sandbox where available: it can write only in the job's directory (nothing in the project for read-only jobs), temp, and package caches, and cannot read secrets such as `.env` files or `~/.ssh`. Some commands (`git push`, `sudo`, publishing) are never allowed. If a job reports "Operation not permitted", that is the sandbox; do not ask pi to work around it.
+- Old job records pile up; `pi_cleanup` removes them (dry run first).

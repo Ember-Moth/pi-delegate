@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "pi-delegate",
+  "description": "Local marketplace for the pi-delegate plugin",
+  "owner": {
+    "name": "Ember Moth",
+    "email": "ember_moth@proton.me"
+  },
+  "plugins": [
+    {
+      "name": "pi-delegate",
+      "description": "Delegate self-contained tasks to pi sub-agents and get structured reports back.",
+      "source": "./",
+      "category": "development"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "pi-delegate",
+  "version": "0.3.0",
+  "description": "Delegate self-contained tasks to pi sub-agents (own context window and model): profiles, git worktree isolation, steering, follow-ups, and structured reports.",
+  "author": {
+    "name": "Ember Moth",
+    "email": "ember_moth@proton.me"
+  },
+  "license": "MIT",
+  "keywords": ["pi", "sub-agent", "delegation", "mcp"]
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pi": {
+      "command": "sh",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/node.sh", "${CLAUDE_PLUGIN_ROOT}/dist/pi-bridge.mjs"]
+    }
+  }
+}

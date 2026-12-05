@@ -1,0 +1,28 @@
+{
+  "description": "pi-delegate: allow read-only status tools, ask before unisolated write jobs and before approving pi's requests, remind about unfinished jobs when Claude stops",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__plugin_pi-delegate_pi__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/mcp/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/dist/hooks/pre-tool-use.mjs\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/mcp/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/dist/hooks/stop.mjs\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

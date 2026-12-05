@@ -1,0 +1,39 @@
+{
+  "name": "pi-delegate",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Claude Code plugin: delegate tasks to pi (earendil-works) sub-agents over RPC",
+  "license": "MIT",
+  "author": "Ember Moth <ember_moth@proton.me>",
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "pnpm build && node --test --test-concurrency=1 test/bridge.test.mjs test/worktree.test.mjs test/hooks.test.mjs test/extension.test.mjs test/policy.test.mjs test/profiles.test.mjs test/sandbox.test.mjs",
+    "test:e2e": "pnpm build && PI_DELEGATE_E2E=1 node --test --test-concurrency=1 test/e2e.test.mjs",
+    "check": "pnpm typecheck && pnpm lint && pnpm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-coding-agent": "^1.8.0",
+    "@types/node": "^24.19.4",
+    "esbuild": "^0.28.2",
+    "typebox": "^1.4.8",
+    "typescript": "^5.9.3"
+  }
+}
