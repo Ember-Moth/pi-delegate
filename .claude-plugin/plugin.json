@@ -6,6 +6,8 @@
     "name": "Ember Moth",
     "email": "ember_moth@proton.me"
   },
+  "homepage": "https://github.com/Ember-Moth/pi-delegate",
+  "repository": "https://github.com/Ember-Moth/pi-delegate",
   "license": "MIT",
   "keywords": ["pi", "sub-agent", "delegation", "mcp"]
 }

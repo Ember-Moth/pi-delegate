@@ -23,18 +23,21 @@ Claude Code ──MCP (stdio)──> pi-bridge ──JSONL RPC──> pi --mode 
 
 ## Install
 
-Add the repository as a local marketplace and install the plugin:
+The repository is its own plugin marketplace. Add it and install the plugin:
 
 ```sh
-claude plugin marketplace add ~/pi-delegate
+claude plugin marketplace add Ember-Moth/pi-delegate
 claude plugin install pi-delegate@pi-delegate
 ```
 
-Restart Claude Code. To try it for one session without installing:
+Restart Claude Code. To update later:
 
 ```sh
-claude --plugin-dir ~/pi-delegate
+claude plugin marketplace update pi-delegate
+claude plugin update pi-delegate@pi-delegate
 ```
+
+To work on the plugin, clone it and use the clone instead: `claude plugin marketplace add ./pi-delegate` installs from the local directory (changes apply after a restart), and `claude --plugin-dir ./pi-delegate` loads it for one session without installing.
 
 ## Quick start
 

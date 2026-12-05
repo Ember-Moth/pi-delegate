@@ -5,6 +5,12 @@
   "description": "Claude Code plugin: delegate tasks to pi (earendil-works) sub-agents over RPC",
   "license": "MIT",
   "author": "Ember Moth <ember_moth@proton.me>",
+  "homepage": "https://github.com/Ember-Moth/pi-delegate",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ember-Moth/pi-delegate.git"
+  },
+  "bugs": "https://github.com/Ember-Moth/pi-delegate/issues",
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "engines": {

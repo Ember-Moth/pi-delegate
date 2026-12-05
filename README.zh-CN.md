@@ -23,18 +23,21 @@ Claude Code ──MCP (stdio)──> pi-bridge ──JSONL RPC──> pi --mode 
 
 ## 安装
 
-把仓库添加为本地 marketplace，然后安装插件：
+这个仓库本身就是一个插件 marketplace。添加它，然后安装插件：
 
 ```sh
-claude plugin marketplace add ~/pi-delegate
+claude plugin marketplace add Ember-Moth/pi-delegate
 claude plugin install pi-delegate@pi-delegate
 ```
 
-重启 Claude Code。只想在一个会话里试用、不安装的话：
+重启 Claude Code。之后更新：
 
 ```sh
-claude --plugin-dir ~/pi-delegate
+claude plugin marketplace update pi-delegate
+claude plugin update pi-delegate@pi-delegate
 ```
+
+要修改插件，就克隆下来用本地副本：`claude plugin marketplace add ./pi-delegate` 从本地目录安装（改动在重启后生效），`claude --plugin-dir ./pi-delegate` 则不安装、只在一个会话里加载。
 
 ## 快速上手
 
