@@ -1,7 +1,7 @@
 ---
 
 name: pi-delegation
-description: How and when to delegate work to pi sub-agents with the pi-delegate tools (pi_run, pi_wait, pi_respond, pi_steer, pi_follow_up, pi_merge). Use when a task would flood your context (broad codebase investigation), benefits from an independent second opinion or a different model (code review), can run in parallel with your own work, or is a self-contained implementation that can happen in an isolated git worktree.
+description: How and when to delegate work to pi sub-agents and pi teams with the pi-delegate tools (pi_run, pi_wait, pi_respond, pi_steer, pi_follow_up, pi_merge, pi_team_*). Use when a task would flood your context (broad codebase investigation), benefits from an independent second opinion or a different model (code review), can run in parallel with your own work, is a self-contained implementation for an isolated git worktree, takes hours (autopilot), or splits into parallel parts for a team.
 ---
 
 # Delegating to pi sub-agents
@@ -76,6 +76,27 @@ Write-capable jobs (with `edit` or `write`) run in a git worktree on branch `pi-
 4. After applying, run the tests in the real working tree.
 
 Use `isolation: "none"` only when the user wants pi to edit the working copy directly; the hook asks the user to confirm.
+
+## Long tasks: autopilot
+
+For work that takes many steps or hours, set `max_rounds` on `pi_run` (and usually `total_timeout_s`, `max_cost_usd`). Whenever pi reports `partial`, the next round starts automatically in the same worktree, with pi's `next_steps` and a progress log the bridge keeps from every report. The chain stops on `done`, `blocked`, two rounds without progress, or a budget. `fresh_context: true` gives every round a clean context that reads the progress log, which holds up better over very long runs.
+
+- Brief it like any job, plus how to split the work into rounds ("one module per round") and what done means overall.
+- `pi_wait` on the first job id follows the chain; the result lists every round.
+- Jobs run in a background daemon: they keep going when Claude Code closes, and running worktree jobs are committed every 10 minutes. After a crash or reboot, interrupted jobs show `stopped: interrupted`; continue them with `pi_follow_up` (add `max_rounds` to continue in autopilot).
+- The user gets a desktop notification when a chain ends.
+
+## Teams
+
+When a goal splits into parallel parts, start a team with `pi_team_create`: members (each a profile and model) take tasks from a shared board, each in its own worktree; finished tasks are merged into the team branch `pi-team/<id>/integration`.
+
+- Design the team like a lead would: 2–4 members with distinct roles (for example two `worker`s and a `reviewer`), tasks that touch different files where possible, `depends_on` for order, `assignee` (member or profile) when a task needs a role. Unassigned tasks go to write-capable members.
+- Or pass `plan: true` and let a planner member fill the board.
+- Follow with `pi_team_status` and `wait_s`: it returns when tasks finish, members message you, ask questions (answer with `pi_respond`), or the team completes or stalls.
+- Steer with `pi_team_tasks` (add, reassign, reopen, cancel, note) and `pi_team_message` (`wake: true` for idle members).
+- Members talk to you and each other with `team_send`, add tasks they discover, and get merge conflicts back to resolve.
+- When the team completes, review `git diff <base> pi-team/<id>/integration`, then `pi_team_merge` with `apply`, `keep_branch`, or `discard`.
+- Teams are worth it for genuinely parallel work. For a sequential task, one job with autopilot is simpler and cheaper.
 
 ## Follow-ups
 

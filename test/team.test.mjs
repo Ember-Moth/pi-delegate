@@ -1,0 +1,283 @@
+// Teams (fake pi acting as members, real git): scheduling, integration, messages, planning, conflicts, merge.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { FAKE_PI, readLog, startBridge, tempDir } from "./helpers.mjs";
+
+function setup(extraEnv = {}) {
+  const logFile = join(tempDir("pi-delegate-fakelog-"), "fake-pi.log");
+  return { logFile, env: { PI_DELEGATE_PI_BIN: FAKE_PI, FAKE_PI_LOG: logFile, ...extraEnv } };
+}
+
+function git(cwd, ...args) {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "t",
+      GIT_AUTHOR_EMAIL: "t@t",
+      GIT_COMMITTER_NAME: "t",
+      GIT_COMMITTER_EMAIL: "t@t",
+    },
+  }).trim();
+}
+
+function repo() {
+  const dir = tempDir("pi-delegate-team-repo-");
+  git(dir, "init", "-q", "-b", "main");
+  writeFileSync(join(dir, "README.md"), "# team\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "init");
+  return dir;
+}
+
+const teamIdFrom = (text) => /\b(team-[a-z0-9]{6})\b/.exec(text)[1];
+
+/** Poll pi_team_status (with wait_s) until `predicate(text)` holds. */
+async function waitFor(bridge, teamId, predicate, rounds = 40) {
+  let last = "";
+  for (let i = 0; i < rounds; i++) {
+    last = (await bridge.call("pi_team_status", { team_id: teamId, wait_s: 2 })).text;
+    if (predicate(last)) return last;
+  }
+  throw new Error(`condition not reached; last status:\n${last}`);
+}
+
+describe("teams", () => {
+  test("members work through dependent tasks in parallel and the team branch is applied", async () => {
+    const { env, logFile } = setup();
+    const bridge = await startBridge({ env });
+    try {
+      const cwd = repo();
+      const created = await bridge.call("pi_team_create", {
+        goal: "Write three files",
+        cwd,
+        name: "trio",
+        members: [
+          { name: "alice", profile: "worker" },
+          { name: "bob", profile: "worker" },
+          { name: "rita", profile: "reviewer" },
+        ],
+        tasks: [
+          { title: "A [scenario:team-edit:a.txt]" },
+          { title: "B [scenario:team-edit:b.txt]", depends_on: ["T1"] },
+          { title: "C [scenario:team-edit:c.txt]" },
+          { title: "Review [scenario:ok]", assignee: "reviewer", depends_on: ["T2", "T3"] },
+        ],
+      });
+      assert.equal(created.isError, false, created.text);
+      const id = teamIdFrom(created.text);
+      assert.match(created.text, /- alice \[worker\]/);
+      const done = await waitFor(bridge, id, (text) => /· completed ·/.test(text));
+      assert.match(done, /4\/4 tasks done/);
+      assert.match(done, /status: all tasks are done/);
+      assert.match(done, /T4 done · rita/, "the review task went to the reviewer profile");
+      assert.match(done, /Team branch pi-team\/team-\w+\/integration: 3 files changed/);
+      assert.match(done, /pi_team_merge/);
+
+      // T2 started only after T1 was merged into the team branch, so it saw a.txt.
+      const prompts = readLog(logFile).filter((entry) => entry.kind === "command" && entry.type === "prompt");
+      const t2 = prompts.find((entry) => entry.message.includes("Your task T2"));
+      assert.match(t2.message, /It builds on:\n- T1 A \[scenario:team-edit:a\.txt\] \(\w+\): wrote a\.txt/);
+      // Members run with team tools and their own worktree.
+      const starts = readLog(logFile).filter((entry) => entry.kind === "start");
+      assert.ok(starts.every((start) => start.argv[start.argv.indexOf("--tools") + 1].includes("team_board")));
+      assert.equal(new Set(starts.map((start) => start.cwd)).size, 3, "one worktree per member");
+      assert.match(readFileSync(join(cwd, "README.md"), "utf8"), /# team/);
+      assert.equal(existsSync(join(cwd, "a.txt")), false, "nothing in your tree before the merge");
+
+      const merged = await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
+      assert.match(merged.text, /Applied to the working tree/);
+      for (const file of ["a.txt", "b.txt", "c.txt"]) assert.ok(existsSync(join(cwd, file)), file);
+      assert.equal(git(cwd, "branch", "--list", "pi-team/*"), "", "team branches removed");
+      assert.equal(git(cwd, "worktree", "list").split("\n").length, 1, "team worktrees removed");
+      const after = await bridge.call("pi_team_status", { team_id: id });
+      assert.match(after.text, /work applied/);
+      const cleaned = await bridge.call("pi_cleanup", { older_than_days: 0, dry_run: false });
+      assert.match(cleaned.text, /1 teams/);
+      assert.equal(existsSync(join(bridge.home, "teams", id)), false);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("a member plans the work; members add tasks and message the lead", async () => {
+    const { env, logFile } = setup();
+    const bridge = await startBridge({ env });
+    try {
+      const created = await bridge.call("pi_team_create", {
+        goal: "Plan and build",
+        cwd: repo(),
+        members: [
+          { name: "pat", profile: "planner" },
+          { name: "wes", profile: "worker" },
+        ],
+        plan: true,
+      });
+      const id = teamIdFrom(created.text);
+      assert.match(created.text, /T1 (pending|in_progress) · (for )?pat.*: Plan the work/);
+      const done = await waitFor(bridge, id, (text) => /· completed ·/.test(text));
+      assert.match(done, /T2 done · wes: Part A/);
+      assert.match(done, /T3 done · wes · after T2: Part B/);
+
+      // A member adds a task over the socket and messages the lead.
+      await bridge.call("pi_team_tasks", { team_id: id, add: [{ title: "Explore [scenario:team-add]" }] });
+      const withMessage = await waitFor(bridge, id, (text) => /Messages for you \(1 new\)/.test(text));
+      assert.match(withMessage, /- wes: I added a follow-up task/);
+      const seen = await bridge.call("pi_team_status", { team_id: id });
+      assert.doesNotMatch(seen.text, /new\)/, "messages are marked seen once shown");
+      const final = await waitFor(bridge, id, (text) => /· completed ·/.test(text) && /5\/5 tasks done/.test(text));
+      assert.match(final, /T5 done · wes: Follow-up/);
+      const ops = readLog(logFile).find((entry) => entry.kind === "team-ops");
+      assert.match(ops.board, /Team goal: Plan and build/);
+
+      // The lead wakes an idle member with a message.
+      const sent = await bridge.call("pi_team_message", {
+        team_id: id,
+        to: "wes",
+        message: "please double-check",
+        wake: true,
+      });
+      assert.match(sent.text, /wes was woken to read it/);
+      const woken = await waitFor(
+        bridge,
+        id,
+        (text) => /finished a message round/.test(text) || /· completed ·/.test(text),
+      );
+      void woken;
+      const prompts = readLog(logFile).filter((entry) => entry.kind === "command" && entry.type === "prompt");
+      assert.ok(
+        prompts.some((entry) => /You have messages:\n- Message from lead: please double-check/.test(entry.message)),
+      );
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("blocked tasks reach the lead and stall dependents; questions surface in the status", async () => {
+    const { env } = setup();
+    const bridge = await startBridge({ env });
+    try {
+      const created = await bridge.call("pi_team_create", {
+        goal: "Needs input",
+        cwd: repo(),
+        members: [{ name: "wes", profile: "worker" }],
+        tasks: [
+          { title: "Call the API", description: "[scenario:team-block]" },
+          { title: "Use it [scenario:ok]", depends_on: ["T1"] },
+        ],
+      });
+      const id = teamIdFrom(created.text);
+      const stalled = await waitFor(bridge, id, (text) => /status: stalled/.test(text));
+      assert.match(stalled, /T1 blocked · wes: Call the API/);
+      const full = await bridge.call("pi_team_status", { team_id: id, detail: "full" });
+      assert.match(full.text, /- wes: T1 is blocked: need credentials Questions: Which API key should I use\?/);
+      assert.match(stalled, /unblock with pi_team_tasks/);
+
+      // Unblock: reopen T1 with a note, but make it ask a question this time.
+      await bridge.call("pi_team_tasks", {
+        team_id: id,
+        update: [{ id: "T1", status: "pending", description: "Ask first [scenario:ui]", note: "use the staging key" }],
+      });
+      const asking = await waitFor(bridge, id, (text) => /Questions waiting for your answer/.test(text));
+      const jobId = /job_id "(pi-\w+)"/.exec(asking)[1];
+      assert.match(asking, /- wes: job_id "pi-\w+", request_id "ui-1" \(confirm\): Allow rm -rf\?/);
+      await bridge.call("pi_respond", { job_id: jobId, confirmed: true });
+      const final = await waitFor(bridge, id, (text) => /· completed ·/.test(text));
+      assert.match(final, /2\/2 tasks done/);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("a merge conflict between members goes back to the member, who resolves it", async () => {
+    const { env } = setup({ FAKE_CONFLICT_DELAY_MS: "300" });
+    const bridge = await startBridge({ env });
+    try {
+      const cwd = repo();
+      const created = await bridge.call("pi_team_create", {
+        goal: "Both edit one file",
+        cwd,
+        members: [
+          { name: "alice", profile: "worker" },
+          { name: "bob", profile: "worker" },
+        ],
+        tasks: [
+          { title: "Alice's version [scenario:team-conflict:shared.txt]", assignee: "alice" },
+          { title: "Bob's version [scenario:team-conflict:shared.txt]", assignee: "bob" },
+        ],
+      });
+      const id = teamIdFrom(created.text);
+      const done = await waitFor(bridge, id, (text) => /· completed ·/.test(text));
+      assert.match(done, /2\/2 tasks done/);
+      const full = await bridge.call("pi_team_status", { team_id: id, detail: "full" });
+      assert.match(full.text, /merging into the team branch conflicted in shared\.txt|resolved the conflict/);
+      await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
+      assert.match(readFileSync(join(cwd, "shared.txt"), "utf8"), /resolved by|version of/);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("stop, resume, keep_branch, and member tokens", async () => {
+    const { env } = setup();
+    const bridge = await startBridge({ env });
+    try {
+      const cwd = repo();
+      const created = await bridge.call("pi_team_create", {
+        goal: "Slow work",
+        cwd,
+        members: [{ name: "wes", profile: "worker" }],
+        tasks: [{ title: "Slow [scenario:slow]" }, { title: "Token check [scenario:team-bad-token]" }],
+      });
+      const id = teamIdFrom(created.text);
+      await waitFor(bridge, id, (text) => /working on T1/.test(text));
+      const stopped = await bridge.call("pi_team_stop", { team_id: id, now: true });
+      assert.match(stopped.text, /· stopped ·/);
+      const afterStop = await waitFor(
+        bridge,
+        id,
+        (text) => /T1 pending/.test(text) && /- wes\b[^\n]*: stopped/.test(text),
+      );
+      assert.match(afterStop, /pi_team_resume/);
+
+      await bridge.call("pi_team_tasks", { team_id: id, update: [{ id: "T1", status: "cancelled" }] });
+      const resumed = await bridge.call("pi_team_resume", { team_id: id });
+      assert.match(resumed.text, /· active ·/);
+      const done = await waitFor(bridge, id, (text) => /· completed ·/.test(text));
+      assert.match(done, /T2 done · wes[^\n]*\n\s+rejected: not a member of an active team/);
+
+      const kept = await bridge.call("pi_team_merge", { team_id: id, action: "keep_branch" });
+      assert.match(kept.text, /Kept branch pi-team\/team-\w+\/integration/);
+      assert.match(git(cwd, "branch", "--list", "pi-team/*"), /integration/);
+      const twice = await bridge.call("pi_team_merge", { team_id: id, action: "discard" });
+      assert.equal(twice.isError, true);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("rejects invalid teams", async () => {
+    const bridge = await startBridge({ env: setup().env });
+    try {
+      const notRepo = await bridge.call("pi_team_create", { goal: "x", cwd: tempDir(), members: [{ name: "a" }] });
+      assert.match(notRepo.text, /needs cwd inside a git repository/);
+      const badName = await bridge.call("pi_team_create", { goal: "x", cwd: repo(), members: [{ name: "Lead" }] });
+      assert.match(badName.text, /invalid member name/);
+      const badAssignee = await bridge.call("pi_team_create", {
+        goal: "x",
+        cwd: repo(),
+        members: [{ name: "a" }],
+        tasks: [{ title: "t", assignee: "nobody" }],
+      });
+      assert.match(badAssignee.text, /assignee "nobody" is neither a member nor a member's profile/);
+      const list = await bridge.call("pi_team_status", {});
+      assert.match(list.text, /No teams|team-/);
+    } finally {
+      await bridge.close();
+    }
+  });
+});

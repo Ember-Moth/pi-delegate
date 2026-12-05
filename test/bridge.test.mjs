@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { FAKE_PI, jobIdFrom, ROOT, readLog, startBridge, tempDir } from "./helpers.mjs";
+import { alive, daemonPid, FAKE_PI, jobIdFrom, ROOT, readLog, startBridge, tempDir } from "./helpers.mjs";
 
 const logFile = join(tempDir("pi-delegate-fakelog-"), "fake-pi.log");
 const baseEnv = {
@@ -38,6 +38,13 @@ describe("pi-delegate bridge (fake pi)", () => {
       "pi_result",
       "pi_run",
       "pi_steer",
+      "pi_team_create",
+      "pi_team_merge",
+      "pi_team_message",
+      "pi_team_resume",
+      "pi_team_status",
+      "pi_team_stop",
+      "pi_team_tasks",
       "pi_wait",
     ]);
   });
@@ -464,23 +471,37 @@ describe("queueing and history", () => {
     }
   });
 
-  test("stops running pi processes when the client disconnects", async () => {
+  test("jobs keep running when Claude Code disconnects, and the next session sees them", async () => {
     const home = tempDir();
-    const bridge = await startBridge({ home, env: baseEnv });
+    const first = await startBridge({ home, env: baseEnv, keepDaemon: true });
+    const id = jobIdFrom((await first.call("pi_run", { task: "[scenario:slow]", cwd: ROOT })).text);
+    await first.call("pi_wait", { job_id: id, timeout_s: 1 });
+    const [start] = startsFor(id);
+    await first.close();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.ok(alive(start.pid), "pi keeps running in the daemon after the bridge exits");
+
+    const second = await startBridge({ home, env: baseEnv });
+    try {
+      const status = await second.call("pi_wait", { job_id: id, timeout_s: 1 });
+      assert.match(status.text, /Still running/);
+      const aborted = await second.call("pi_abort", { job_id: id });
+      assert.match(aborted.text, /· aborted ·/);
+    } finally {
+      await second.close();
+    }
+  });
+
+  test("in-process mode stops jobs with the bridge", async () => {
+    const home = tempDir();
+    const bridge = await startBridge({ home, env: { ...baseEnv, PI_DELEGATE_DAEMON: "0" } });
     const id = jobIdFrom((await bridge.call("pi_run", { task: "[scenario:slow]", cwd: ROOT })).text);
     await bridge.call("pi_wait", { job_id: id, timeout_s: 1 });
     const [start] = startsFor(id);
+    assert.equal(daemonPid(home), undefined, "no daemon in in-process mode");
     await bridge.close();
-    const alive = () => {
-      try {
-        process.kill(start.pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    for (let i = 0; i < 50 && alive(); i++) await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.equal(alive(), false, "fake pi exited after the bridge shut down");
+    for (let i = 0; i < 50 && alive(start.pid); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(alive(start.pid), false, "fake pi exited with the bridge");
     assert.ok(existsSync(join(home, "jobs", id, "job.json")));
   });
 });

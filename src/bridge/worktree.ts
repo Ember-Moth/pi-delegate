@@ -21,7 +21,7 @@ export interface ApplyResult {
   message: string;
 }
 
-function real(path: string): string {
+export function real(path: string): string {
   try {
     return realpathSync(path);
   } catch {
@@ -35,7 +35,7 @@ export async function repoRootOf(cwd: string): Promise<string | undefined> {
   return result && result.code === 0 ? result.stdout.trim() : undefined;
 }
 
-async function summarize(cwd: string, base: string, head: string): Promise<ChangeSummary> {
+export async function summarize(cwd: string, base: string, head: string): Promise<ChangeSummary> {
   const nameStatus = await gitText(cwd, ["diff", "--name-status", "-M", base, head]);
   const files: FileChange[] = nameStatus
     .split("\n")
@@ -88,27 +88,50 @@ export class Worktrees {
     await writeFile(this.recordPath(record.rootId), `${JSON.stringify(record, null, 2)}\n`);
   }
 
+  /**
+   * Add a worktree on a new branch: from `from` (default HEAD), optionally
+   * with a snapshot commit of the repository's uncommitted and untracked
+   * changes, with submodules and dependency directories. Call inside withRepoLock.
+   */
+  async prepare(options: {
+    top: string;
+    path: string;
+    branch: string;
+    subdir: string;
+    from?: string;
+    includeUncommitted: boolean;
+  }): Promise<{ origin: string; base: string; snapshot: WorktreeRecord["snapshot"]; deps: WorktreeRecord["deps"] }> {
+    const { top, path, branch, subdir } = options;
+    const origin =
+      options.from ?? (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).stdout.trim();
+    if (!origin) throw new Error(`the repository at ${top} has no commits yet; worktree isolation needs one`);
+    await mkdir(dirname(path), { recursive: true });
+    await git(top, ["worktree", "add", "--quiet", "-b", branch, path, origin]);
+    const snapshot = { trackedChanges: false, untrackedFiles: 0, skipped: [] as string[] };
+    if (options.includeUncommitted) await this.copyUncommitted(top, path, snapshot);
+    if (snapshot.trackedChanges || snapshot.untrackedFiles > 0) {
+      await git(path, ["add", "-A"]);
+      await git(path, ["commit", "--quiet", "--no-verify", "-m", "pi-delegate: snapshot of uncommitted changes"]);
+    }
+    const base = await gitText(path, ["rev-parse", "HEAD"]);
+    await this.initSubmodules(path, snapshot);
+    const deps = await this.provideDependencies(top, path, subdir);
+    return { origin, base, snapshot, deps };
+  }
+
+  /** Run `task` while holding the repository's lock (in this process and across bridge processes). */
+  withRepoLock<T>(repoRoot: string, task: () => Promise<T>): Promise<T> {
+    return this.withLock(repoRoot, task);
+  }
+
   async create(rootId: string, cwd: string, includeUncommitted: boolean): Promise<WorktreeRecord> {
     const top = await repoRootOf(cwd);
     if (!top) throw new Error(`isolation "worktree" needs cwd inside a git repository: ${cwd}`);
     return this.withLock(top, async () => {
-      const origin = (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).stdout.trim();
-      if (!origin) throw new Error(`the repository at ${top} has no commits yet; worktree isolation needs one`);
       const subdir = relative(real(top), real(cwd));
       const path = join(this.config.worktreesDir, `${basename(top)}-${rootId}`);
       const branch = `pi-delegate/${rootId}`;
-      await mkdir(this.config.worktreesDir, { recursive: true });
-      await git(top, ["worktree", "add", "--quiet", "-b", branch, path, origin]);
-
-      const snapshot = { trackedChanges: false, untrackedFiles: 0, skipped: [] as string[] };
-      if (includeUncommitted) await this.copyUncommitted(top, path, snapshot);
-      if (snapshot.trackedChanges || snapshot.untrackedFiles > 0) {
-        await git(path, ["add", "-A"]);
-        await git(path, ["commit", "--quiet", "--no-verify", "-m", "pi-delegate: snapshot of uncommitted changes"]);
-      }
-      const base = await gitText(path, ["rev-parse", "HEAD"]);
-      await this.initSubmodules(path, snapshot);
-      const deps = await this.provideDependencies(top, path, subdir);
+      const { origin, base, snapshot, deps } = await this.prepare({ top, path, branch, subdir, includeUncommitted });
 
       const record: WorktreeRecord = {
         rootId,
@@ -144,6 +167,27 @@ export class Worktrees {
     record.changes = await summarize(record.path, record.base, record.head);
     await this.save(record);
     return record;
+  }
+
+  /**
+   * Commit the worktree's current state while a job is still running. Best
+   * effort: skipped when pi holds the index lock. Returns whether it committed.
+   */
+  async checkpoint(record: WorktreeRecord, jobId: string): Promise<boolean> {
+    if (!existsSync(record.path)) return false;
+    const add = await git(record.path, ["add", "-A"], { allowFail: true });
+    if (add.code !== 0) return false;
+    for (const dir of record.deps.dirs) await git(record.path, ["reset", "--quiet", "--", dir], { allowFail: true });
+    const staged = await git(record.path, ["diff", "--cached", "--quiet"], { allowFail: true });
+    if (staged.code === 0) return false;
+    const commit = await git(
+      record.path,
+      ["commit", "--quiet", "--no-verify", "-m", `pi-delegate ${jobId}: checkpoint`],
+      {
+        allowFail: true,
+      },
+    );
+    return commit.code === 0;
   }
 
   /** The job's changes (base..head) as a binary patch. */

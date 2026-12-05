@@ -343,7 +343,10 @@ describe("pi_cleanup", () => {
       assert.equal(sessionOf(followUpId), sharedSession, "follow-ups share the session file");
 
       const dry = await bridge.call("pi_cleanup", { older_than_days: 0 });
-      assert.match(dry.text, /^Would remove .*: 4 jobs, 3 pi sessions, 1 worktree records, 0 kept branches/);
+      assert.match(
+        dry.text,
+        /^Would remove .*: 4 jobs, 3 pi sessions, 3 progress logs, 0 teams, 1 worktree records, 0 kept branches/,
+      );
       assert.match(dry.text, new RegExp(`branch pi-delegate/${kept} .*kept; pass delete_kept_branches`));
       assert.match(dry.text, /This was a dry run/);
       assert.ok(existsSync(join(bridge.home, "jobs", readOnly)), "dry run deletes nothing");
@@ -353,6 +356,12 @@ describe("pi_cleanup", () => {
       for (const id of [readOnly, followUpId, kept, discarded])
         assert.equal(existsSync(join(bridge.home, "jobs", id)), false, id);
       assert.equal(existsSync(sharedSession), false);
+      assert.equal(
+        existsSync(join(bridge.home, "threads", readOnly)),
+        false,
+        "progress log removed with its conversation",
+      );
+      assert.ok(existsSync(join(bridge.home, "threads", active)), "progress log of a kept conversation stays");
       assert.ok(existsSync(join(bridge.home, "jobs", active)), "job with an active worktree stays");
       assert.ok(existsSync(join(bridge.home, "jobs", running)), "running job stays");
       assert.match(git(keptRepo, "branch", "--list", `pi-delegate/${kept}`), new RegExp(kept));

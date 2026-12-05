@@ -205,4 +205,102 @@ describe("pi-delegate end to end (real pi)", { skip: !enabled && "set PI_DELEGAT
       assert.doesNotMatch(text, /very-secret-value-123/, "secret not leaked");
     });
   });
+
+  describe("long-horizon and teams", () => {
+    const makeRepo = () => {
+      const dir = tempDir("pi-delegate-e2e-team-");
+      const run = (...args) =>
+        execFileSync("git", args, {
+          cwd: dir,
+          env: {
+            ...process.env,
+            GIT_AUTHOR_NAME: "t",
+            GIT_AUTHOR_EMAIL: "t@t",
+            GIT_COMMITTER_NAME: "t",
+            GIT_COMMITTER_EMAIL: "t@t",
+          },
+        });
+      run("init", "-q", "-b", "main");
+      writeFileSync(join(dir, "math.js"), "export function add(a, b) {\n  return a - b;\n}\n");
+      run("add", "-A");
+      run("commit", "-q", "-m", "init");
+      return dir;
+    };
+
+    test("autopilot works through a task in rounds", async () => {
+      const cwd = makeRepo();
+      const { text } = await bridge.call(
+        "pi_run",
+        {
+          task: [
+            "Create three files step1.txt, step2.txt, step3.txt, each containing its step number.",
+            "Strict rule: create exactly ONE missing file per round, in order. After creating it, call report_result:",
+            'status "partial" with next_steps naming the remaining files, or status "done" once all three files exist.',
+          ].join("\n"),
+          cwd,
+          profile: "worker",
+          model,
+          max_rounds: 6,
+          timeout_s: 180,
+          wait_s: 600,
+        },
+        { timeout: 650_000 },
+      );
+      console.log(text);
+      assert.match(text, /Chain ended: done after \d rounds?/);
+      assert.match(text, /step3\.txt/);
+      const id = /chain (pi-\w+)/.exec(text)?.[1] ?? jobIdFrom(text);
+      const merged = await bridge.call("pi_merge", { job_id: id, action: "apply" });
+      assert.match(merged.text, /Applied/);
+      for (const n of [1, 2, 3]) assert.ok(existsSync(join(cwd, `step${n}.txt`)), `step${n}.txt`);
+    });
+
+    test("a team of two fixes, extends, and reviews code; members use the team tools", async () => {
+      const cwd = makeRepo();
+      const created = await bridge.call("pi_team_create", {
+        goal: "Make math.js correct and add subtraction.",
+        cwd,
+        members: [
+          { name: "alice", profile: "worker", model },
+          { name: "rita", profile: "reviewer", model },
+        ],
+        tasks: [
+          {
+            title: "Fix add()",
+            description:
+              "In math.js, make add(a, b) return the sum. Then use the team_send tool to tell the lead exactly: fixed add. Then report done.",
+          },
+          {
+            title: "Add subtract()",
+            description: "Add `export function subtract(a, b)` returning a minus b to math.js.",
+            depends_on: ["T1"],
+          },
+          {
+            title: "Review math.js",
+            description: "Review math.js for bugs and report findings.",
+            depends_on: ["T2"],
+            assignee: "reviewer",
+          },
+        ],
+        task_timeout_s: 300,
+      });
+      console.log(created.text);
+      const teamId = /team-\w{6}/.exec(created.text)[0];
+      let status = "";
+      for (let i = 0; i < 60 && !/· (completed|stopped) ·/.test(status); i++) {
+        status = (await bridge.call("pi_team_status", { team_id: teamId, wait_s: 15 }, { timeout: 60_000 })).text;
+      }
+      const full = (await bridge.call("pi_team_status", { team_id: teamId, detail: "full" })).text;
+      console.log(full);
+      assert.match(status, /· completed ·/);
+      assert.match(status, /3\/3 tasks done/);
+      assert.match(full, /- alice: fixed add/i, "alice used team_send through the real extension");
+      assert.match(full, /T3 done · rita/);
+      const merged = await bridge.call("pi_team_merge", { team_id: teamId, action: "apply" });
+      console.log(merged.text);
+      const code = readFileSync(join(cwd, "math.js"), "utf8");
+      assert.match(code, /a \+ b/);
+      assert.match(code, /function subtract/);
+    });
+  });
 });

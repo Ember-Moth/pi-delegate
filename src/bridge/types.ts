@@ -32,6 +32,46 @@ export interface JobSpec {
   resumeSession?: string;
   /** Start from a copy of this pi session file. */
   forkSession?: string;
+  /** Keep going in further rounds until the task is done (see autopilot.ts). */
+  autopilot?: AutopilotState;
+  /** Set for jobs a team runs for one of its members. */
+  team?: TeamJobInfo;
+}
+
+/** Autopilot settings and progress, carried from round to round. */
+export interface AutopilotState {
+  /** The original task, repeated in every round's prompt. */
+  goal: string;
+  round: number;
+  maxRounds: number;
+  /** Epoch ms after which no further round starts and the running one is stopped. */
+  deadline: number;
+  /** Per-round time limit (the job's timeoutS is clipped to the deadline). */
+  roundTimeoutS: number;
+  /** Start each round in a fresh pi session (progress file as memory) instead of continuing the session. */
+  freshContext: boolean;
+  /** Totals of the rounds before this one, for chain-wide budgets. */
+  spentUsd: number;
+  spentTurns: number;
+  /** Rounds in a row without visible progress. */
+  stalledRounds: number;
+  /** Chain-wide budgets (each round gets what is left). */
+  maxTurns?: number;
+  maxCostUsd?: number;
+}
+
+/** How a team job relates to its team. */
+export interface TeamJobInfo {
+  teamId: string;
+  member: string;
+  /** Task the job works on; undefined for a message round. */
+  taskId?: string;
+  /** Directories the member may write (its worktree) and git directories it needs. */
+  writeRoots: string[];
+  extraWritable: string[];
+  /** Environment for the member's team tools. */
+  socket: string;
+  token: string;
 }
 
 /** Whether a tool allowlist lets pi change files (bash alone is limited to read-only commands). */
@@ -135,8 +175,9 @@ export interface WorktreeRecord {
 
 /** Process that ran a job, so hooks can tell which Claude Code session owns it. */
 export interface JobOwner {
-  bridgePid: number;
-  claudePid: number;
+  /** Process hosting the job: the daemon, or the bridge in in-process mode. */
+  hostPid: number;
+  claudePid?: number;
   claudeSession?: string;
 }
 
@@ -171,6 +212,99 @@ export interface JobSnapshot {
   lastAssistantText?: string;
   stderrTail?: string;
   worktree?: WorktreeRecord;
+  /** Next round of an autopilot chain, once started. */
+  next?: string;
+  /** Why an autopilot chain ended after this round. */
+  chainEnd?: string;
   /** Job directory, event log (JSONL, without streaming deltas), pi stderr, and this record as JSON. */
   paths: { dir: string; events: string; stderr: string; record: string };
+}
+
+// ---------------------------------------------------------------------------
+// Teams
+
+export type TeamStatus = "active" | "paused" | "stopped" | "completed";
+export type TaskStatus = "pending" | "in_progress" | "done" | "blocked" | "cancelled";
+
+export interface TeamTask {
+  id: string;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  /** Member name or profile name that should do it; unassigned tasks go to write-capable members. */
+  assignee?: string;
+  /** Member working on it now (or last). */
+  owner?: string;
+  dependsOn: string[];
+  createdBy: string;
+  attempts: number;
+  notes: Array<{ at: number; by: string; text: string }>;
+  result?: { status: ReportStatus | "failed"; summary: string; jobId: string; at: number; files: string[] };
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TeamMember {
+  name: string;
+  profile?: string;
+  model?: string;
+  thinking?: ThinkingLevel;
+  tools: string[];
+  /** Role prompt (profile body plus instructions). */
+  systemPrompt?: string;
+  writable: boolean;
+  worktree: string;
+  branch: string;
+  status: "idle" | "working" | "stopped";
+  currentJob?: string;
+  currentTask?: string;
+  sessionFile?: string;
+  jobs: string[];
+  spentUsd: number;
+  token: string;
+  /** Messages waiting for the member's next round. */
+  inbox: string[];
+}
+
+export interface TeamMessage {
+  id: string;
+  from: string;
+  to: string;
+  text: string;
+  at: number;
+  /** For messages to the lead: whether a status report has shown it. */
+  seen?: boolean;
+}
+
+/** A team of pi members working on a shared task board. Persisted as teams/<id>/team.json. */
+export interface TeamRecord {
+  id: string;
+  goal: string;
+  name?: string;
+  cwd: string;
+  repoRoot: string;
+  subdir: string;
+  status: TeamStatus;
+  statusReason?: string;
+  owner: JobOwner;
+  /** Integration branch, its worktree, its base, and its current head. */
+  branch: string;
+  worktree: string;
+  base: string;
+  head: string;
+  members: TeamMember[];
+  tasks: TeamTask[];
+  messages: TeamMessage[];
+  settings: {
+    taskTimeoutS: number;
+    deadline: number;
+    maxCostUsd?: number;
+    maxAttempts: number;
+    freshPerTask: boolean;
+  };
+  spentUsd: number;
+  log: Array<{ at: number; text: string }>;
+  merged?: "applied" | "kept" | "discarded";
+  createdAt: number;
+  updatedAt: number;
 }

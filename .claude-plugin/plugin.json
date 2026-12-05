@@ -1,7 +1,7 @@
 {
   "name": "pi-delegate",
-  "version": "0.3.0",
-  "description": "Delegate self-contained tasks to pi sub-agents (own context window and model): profiles, git worktree isolation, steering, follow-ups, and structured reports.",
+  "version": "0.4.0",
+  "description": "Delegate tasks to pi sub-agents and pi teams from Claude Code: background daemon, autopilot for long tasks, teams on a shared task board, git worktree isolation, sandboxed bash, structured reports.",
   "author": {
     "name": "Ember Moth",
     "email": "ember_moth@proton.me"

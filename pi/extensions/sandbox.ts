@@ -23,6 +23,8 @@ export interface SandboxOptions {
   writable: string[];
   /** Block reading secret files (.env, ~/.ssh, ~/.aws, ...). */
   protectSecrets: boolean;
+  /** Files that must never be read, whatever protectSecrets says. */
+  denyRead?: string[];
   home?: string;
   tmp?: string;
 }
@@ -89,6 +91,13 @@ export function seatbeltProfile(options: SandboxOptions): string {
     '  (literal "/dev/null") (literal "/dev/zero") (literal "/dev/stdout") (literal "/dev/stderr")',
     '  (regex #"^/dev/(tty|ttys|fd/|ptmx|dtracehelper)"))',
   ];
+  if (options.denyRead?.length) {
+    lines.push(
+      `(deny file-read* ${unique(options.denyRead)
+        .map((path) => `(literal ${sbString(path)})`)
+        .join(" ")})`,
+    );
+  }
   if (options.protectSecrets) {
     lines.push(
       "(deny file-read*",
@@ -111,6 +120,7 @@ export function bwrapArgs(options: SandboxOptions): string[] {
   if (options.protectSecrets) {
     for (const dir of SECRET_DIRS.map((entry) => join(home, entry))) if (existsSync(dir)) args.push("--tmpfs", dir);
   }
+  for (const file of options.denyRead ?? []) if (existsSync(file)) args.push("--ro-bind", "/dev/null", file);
   return args;
 }
 

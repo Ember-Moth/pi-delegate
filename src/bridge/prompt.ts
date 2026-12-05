@@ -6,6 +6,8 @@ export interface PromptContext {
   bash: "none" | "read-only" | "full";
   /** Set when the job runs in an isolated git worktree. */
   worktree?: { branch: string };
+  /** The conversation's progress log (maintained by the bridge from your reports). */
+  progressPath?: string;
 }
 
 /**
@@ -38,9 +40,30 @@ export function buildSystemAppend(spec: JobSpec, context: PromptContext): string
       `- You work in an isolated git worktree on branch ${context.worktree.branch}. Your changes are committed for you when you finish and the lead reviews and merges them. Do not commit, switch branches, or rewrite history yourself.`,
     );
   }
-  if (spec.parentId) {
+  if (spec.parentId && !spec.autopilot && !spec.team) {
     lines.push(
       `- This is a follow-up in an existing session. The new message is the lead's next instruction; call ${REPORT_TOOL} again when you finish it.`,
+    );
+  }
+  if (spec.autopilot) {
+    lines.push(
+      `- Autopilot: this task may take many rounds (at most ${spec.autopilot.maxRounds}). Work in solid increments. End each round by calling ${REPORT_TOOL}: "partial" with precise next_steps while work remains, "done" only when the whole task is complete, "blocked" if you cannot continue without the lead. The next round starts automatically.`,
+    );
+  }
+  if (context.progressPath) {
+    lines.push(
+      `- The progress log of this task is at ${context.progressPath}; it is written from your reports. Read it when you need the history.`,
+    );
+  }
+  if (spec.team) {
+    lines.push(
+      "",
+      "# Team mode",
+      "",
+      `You are "${spec.team.member}", a member of a team of agents working on a shared goal. The lead agent coordinates; teammates work in parallel in their own worktrees, and finished tasks are merged into the team branch.`,
+      '- Each round you get one task from the shared task board. Do that task, then call report_result: "done" when it is complete, "partial" with next_steps if more work on it remains, "blocked" if you need something you cannot get.',
+      "- team_board shows the goal, the tasks, who works on what, and recent messages. Use team_add_task for follow-up work you discover (do not expand your own task), team_note to leave information on a task, and team_send to message the lead or a teammate.",
+      "- Keep messages short and actionable. Do not wait for replies; continue with what you can do.",
     );
   }
   if (spec.systemPrompt?.trim()) {

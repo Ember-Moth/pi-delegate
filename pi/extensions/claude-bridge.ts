@@ -8,10 +8,14 @@
  * - Applies the tool policy in PI_DELEGATE_POLICY (see policy.ts): blocks
  *   some calls, and asks the lead agent (through an RPC dialog) about others.
  * - Runs bash in an OS sandbox (see sandbox.ts) when the platform supports it.
+ * - For team members (PI_DELEGATE_TEAM_ID): team_board, team_add_task,
+ *   team_send, and team_note, which call the pi-delegate host over its socket.
  *
  * The reminder and policy only run when PI_DELEGATE=1 (set by the bridge), so
  * loading this file elsewhere just adds the tool.
  */
+
+import { connect } from "node:net";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { createBashToolDefinition, defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -90,6 +94,112 @@ const reportTool = defineTool({
   },
 });
 
+/** One request to the pi-delegate host as this team member. */
+function memberRequest(op: string, args: Record<string, unknown>): Promise<string> {
+  const path = process.env.PI_DELEGATE_SOCKET;
+  if (!path) return Promise.reject(new Error("not running as a team member"));
+  const params = {
+    teamId: process.env.PI_DELEGATE_TEAM_ID,
+    member: process.env.PI_DELEGATE_MEMBER,
+    token: process.env.PI_DELEGATE_MEMBER_TOKEN,
+    op,
+    args,
+  };
+  return new Promise((resolve, reject) => {
+    const socket = connect(path);
+    let buffer = "";
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(new Error("the team host did not answer"));
+    }, 20_000);
+    socket.setEncoding("utf8");
+    socket.on("connect", () => socket.write(`${JSON.stringify({ id: "1", method: "member", params })}\n`));
+    socket.on("data", (chunk: string) => {
+      buffer += chunk;
+      const newline = buffer.indexOf("\n");
+      if (newline === -1) return;
+      clearTimeout(timer);
+      socket.end();
+      try {
+        const record = JSON.parse(buffer.slice(0, newline)) as { result?: unknown; error?: unknown };
+        if (record.error !== undefined) reject(new Error(String(record.error)));
+        else resolve(String(record.result ?? ""));
+      } catch (error) {
+        reject(error);
+      }
+    });
+    socket.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
+}
+
+function textResult(text: string) {
+  return { content: [{ type: "text" as const, text }], details: undefined };
+}
+
+const teamTools = [
+  defineTool({
+    name: "team_board",
+    label: "Team Board",
+    description: "Show the team's goal, members and what they work on, the task board, and recent messages.",
+    promptSnippet: "Show the team's task board, members, and recent messages",
+    promptGuidelines: ["Use team_board to see what teammates are doing before adding tasks or messaging them."],
+    parameters: Type.Object({}),
+    async execute() {
+      return textResult(await memberRequest("board", {}));
+    },
+  }),
+  defineTool({
+    name: "team_add_task",
+    label: "Add Team Task",
+    description:
+      "Add a task to the team's board for work you discovered that is outside your current task. Teammates pick it up automatically.",
+    promptSnippet: "Add a task to the team's board",
+    promptGuidelines: [
+      "Use team_add_task for follow-up work outside your current task instead of doing it yourself; give a clear done condition.",
+    ],
+    parameters: Type.Object({
+      title: Type.String(),
+      description: Type.Optional(Type.String({ description: "What to do and when it is done" })),
+      depends_on: Type.Optional(
+        Type.Array(Type.String(), { description: 'Task ids that must be done first, e.g. ["T2"]' }),
+      ),
+      assignee: Type.Optional(Type.String({ description: "Member name or profile that should do it" })),
+    }),
+    async execute(_id, params) {
+      return textResult(await memberRequest("add_task", params));
+    },
+  }),
+  defineTool({
+    name: "team_send",
+    label: "Send Team Message",
+    description: 'Send a short message to the lead ("lead"), a teammate (by name), or everyone ("all").',
+    promptSnippet: "Message the lead or a teammate",
+    promptGuidelines: [
+      "Use team_send for information others need now (an interface you changed, a blocker); do not wait for a reply.",
+    ],
+    parameters: Type.Object({
+      to: Type.String({ description: "lead, all, or a member name" }),
+      message: Type.String(),
+    }),
+    async execute(_id, params) {
+      return textResult(await memberRequest("send", params));
+    },
+  }),
+  defineTool({
+    name: "team_note",
+    label: "Note on Team Task",
+    description: "Leave a note on a task for whoever works on it (findings, pitfalls, decisions).",
+    promptSnippet: "Leave a note on a team task",
+    parameters: Type.Object({ task_id: Type.String(), note: Type.String() }),
+    async execute(_id, params) {
+      return textResult(await memberRequest("note", params));
+    },
+  }),
+];
+
 export default function claudeBridge(pi: ExtensionAPI): void {
   const delegated = process.env.PI_DELEGATE === "1";
   const policy = delegated ? parsePolicy(process.env.PI_DELEGATE_POLICY) : undefined;
@@ -97,6 +207,7 @@ export default function claudeBridge(pi: ExtensionAPI): void {
   let reminders = 0;
 
   pi.registerTool(reportTool);
+  if (delegated && process.env.PI_DELEGATE_TEAM_ID) for (const tool of teamTools) pi.registerTool(tool);
 
   pi.on("session_start", async (_event, ctx) => {
     if (!policy || policy.sandbox === "off" || !pi.getActiveTools().includes("bash")) return;
@@ -104,6 +215,7 @@ export default function claudeBridge(pi: ExtensionAPI): void {
       const sandbox = await createSandbox({
         writable: policy.bash === "full" ? [...policy.writeRoots, ...policy.extraWritable] : [],
         protectSecrets: policy.protectSecrets,
+        denyRead: policy.denyRead,
       });
       // Same name as the built-in tool: replaces it, keeps its rendering and the policy hook.
       pi.registerTool(

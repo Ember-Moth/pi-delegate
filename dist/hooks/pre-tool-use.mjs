@@ -3,13 +3,16 @@ import { createRequire as __pdCreateRequire } from 'node:module';
 const require = __pdCreateRequire(import.meta.url);
 
 // src/bridge/config.ts
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 var DEFAULT_TOOLS = ["read", "grep", "find", "ls"];
 var DEFAULT_SCRUB_ENV = ["ANTHROPIC_*", "CLAUDECODE", "CLAUDE_CODE_*", "CLAUDE_PLUGIN_*"];
 var DEFAULT_WORKTREE_DEP_DIRS = ["node_modules", ".venv", "venv"];
+var MAX_ROUND_TIMEOUT_S = 24 * 3600;
+var MAX_TOTAL_TIMEOUT_S = 7 * 24 * 3600;
 function positiveInt(value, fallback) {
   if (value === void 0 || value.trim() === "") return fallback;
   const parsed = Number(value);
@@ -32,6 +35,17 @@ function resolvePiBin(env) {
   const managed = join(homedir(), ".pi", "agent", "bin", "pi");
   if (existsSync(managed)) return managed;
   return "pi";
+}
+function socketPathFor(home) {
+  const preferred = join(home, "daemon.sock");
+  if (Buffer.byteLength(preferred) < 100) return preferred;
+  const hash = createHash("sha1").update(home).digest("hex").slice(0, 12);
+  return join(tmpdir(), `pi-delegate-${hash}.sock`);
+}
+function nonNegativeInt(value, fallback) {
+  if (value === void 0 || value.trim() === "") return fallback;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
 function piExtensions(value) {
   const trimmed = value?.trim() ?? "";
@@ -77,13 +91,42 @@ function loadConfig(env = process.env) {
     uiTimeoutMs: positiveInt(env.PI_DELEGATE_UI_TIMEOUT_S, 600) * 1e3,
     protectSecrets: flag(env.PI_DELEGATE_PROTECT_SECRETS, true),
     ...piExtensions(env.PI_DELEGATE_PI_EXTENSIONS),
-    sandbox: oneOf(env.PI_DELEGATE_SANDBOX, ["auto", "off"], "auto")
+    sandbox: oneOf(env.PI_DELEGATE_SANDBOX, ["auto", "off"], "auto"),
+    daemon: flag(env.PI_DELEGATE_DAEMON, true) ? "auto" : "off",
+    daemonIdleS: positiveInt(env.PI_DELEGATE_DAEMON_IDLE_S, 900),
+    socketPath: env.PI_DELEGATE_SOCKET_PATH ?? socketPathFor(home),
+    tokenPath: join(home, "daemon.token"),
+    threadsDir: join(home, "threads"),
+    teamsDir: join(home, "teams"),
+    checkpointMinutes: nonNegativeInt(env.PI_DELEGATE_CHECKPOINT_MIN, 10),
+    notify: flag(env.PI_DELEGATE_NOTIFY, true),
+    notifyAfterS: nonNegativeInt(env.PI_DELEGATE_NOTIFY_AFTER_S, 120),
+    keepAwake: flag(env.PI_DELEGATE_KEEP_AWAKE, true)
   };
 }
 
 // src/bridge/spec.ts
 import { existsSync as existsSync3, statSync } from "node:fs";
 import { isAbsolute, join as join3, resolve as resolve2 } from "node:path";
+
+// src/bridge/autopilot.ts
+function startAutopilot(options) {
+  if (!options.maxRounds || options.maxRounds < 2) return void 0;
+  const total = options.totalTimeoutS ?? options.roundTimeoutS * options.maxRounds;
+  return {
+    goal: options.task,
+    round: 1,
+    maxRounds: options.maxRounds,
+    deadline: Date.now() + total * 1e3,
+    roundTimeoutS: options.roundTimeoutS,
+    freshContext: options.freshContext ?? false,
+    spentUsd: 0,
+    spentTurns: 0,
+    stalledRounds: 0,
+    maxTurns: options.maxTurns,
+    maxCostUsd: options.maxCostUsd
+  };
+}
 
 // src/bridge/profiles.ts
 import { existsSync as existsSync2 } from "node:fs";
@@ -290,11 +333,12 @@ async function repoRootOf(cwd) {
 }
 
 // src/bridge/spec.ts
-function defaultCwd() {
-  return process.env.CLAUDE_PROJECT_DIR || process.cwd();
+function defaultCwd(projectDir) {
+  return projectDir || process.env.CLAUDE_PROJECT_DIR || process.cwd();
 }
-function resolveCwd(input) {
-  const cwd = input ? isAbsolute(input) ? input : resolve2(defaultCwd(), input) : defaultCwd();
+function resolveCwd(input, projectDir) {
+  const base = defaultCwd(projectDir);
+  const cwd = input ? isAbsolute(input) ? input : resolve2(base, input) : base;
   let isDir = false;
   try {
     isDir = statSync(cwd).isDirectory();
@@ -314,8 +358,8 @@ async function profilesFor(config, cwd) {
   }
   return loadProfiles(dirs);
 }
-async function buildSpec(args, config) {
-  const cwd = resolveCwd(args.cwd);
+async function buildSpec(args, config, projectDir) {
+  const cwd = resolveCwd(args.cwd, projectDir);
   const notes = [];
   let profile;
   if (args.profile) {
@@ -347,6 +391,16 @@ async function buildSpec(args, config) {
     if (!existsSync3(forkSession)) throw new Error(`fork_session file not found: ${forkSession}`);
   }
   const systemPrompt = [profile?.prompt, args.system_prompt].filter((part) => part?.trim()).join("\n\n");
+  const timeoutS = args.timeout_s ?? profile?.timeoutS ?? config.defaultTimeoutS;
+  const autopilot = startAutopilot({
+    task: args.task,
+    maxRounds: args.max_rounds,
+    roundTimeoutS: timeoutS,
+    totalTimeoutS: args.total_timeout_s,
+    freshContext: args.fresh_context,
+    maxTurns: args.max_turns ?? profile?.maxTurns,
+    maxCostUsd: args.max_cost_usd ?? profile?.maxCostUsd
+  });
   const spec = {
     task: args.task,
     cwd,
@@ -357,9 +411,10 @@ async function buildSpec(args, config) {
     tools,
     extensions: profile?.extensions,
     systemPrompt: systemPrompt || void 0,
-    timeoutS: args.timeout_s ?? profile?.timeoutS ?? config.defaultTimeoutS,
+    timeoutS: autopilot ? Math.min(timeoutS, Math.ceil((autopilot.deadline - Date.now()) / 1e3)) : timeoutS,
     maxTurns: args.max_turns ?? profile?.maxTurns,
     maxCostUsd: args.max_cost_usd ?? profile?.maxCostUsd,
+    autopilot,
     isolation,
     includeUncommitted: args.include_uncommitted ?? true,
     forkSession
@@ -405,7 +460,8 @@ async function runHook(body) {
 }
 
 // src/hooks/pre-tool-use.ts
-var STATUS_TOOLS = /* @__PURE__ */ new Set(["pi_wait", "pi_result", "pi_jobs", "pi_profiles"]);
+var STATUS_TOOLS = /* @__PURE__ */ new Set(["pi_wait", "pi_result", "pi_jobs", "pi_profiles", "pi_team_status"]);
+var SAFE_TEAM_TOOLS = /* @__PURE__ */ new Set(["pi_team_message", "pi_team_tasks", "pi_team_stop"]);
 function decide(permissionDecision, permissionDecisionReason) {
   emit({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason } });
 }
@@ -464,5 +520,7 @@ await runHook(async (input) => {
   }
   if ((name === "pi_steer" || name === "pi_abort") && auto === "safe") {
     decide("allow", "pi-delegate: steering or stopping a job");
+    return;
   }
+  if (SAFE_TEAM_TOOLS.has(name) && auto === "safe") decide("allow", "pi-delegate: coordinating a team");
 });

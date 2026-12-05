@@ -5,7 +5,7 @@ import type { CleanupReport } from "./cleanup.ts";
 import { REPORT_TOOL } from "./config.ts";
 import type { MergeOutcome } from "./manager.ts";
 import type { Profile } from "./profiles.ts";
-import type { ActivityItem, JobSnapshot, PendingInput, Report, WorktreeRecord } from "./types.ts";
+import type { ActivityItem, JobSnapshot, PendingInput, Report, TeamRecord, WorktreeRecord } from "./types.ts";
 
 export type ResultDetail = "summary" | "full";
 
@@ -78,8 +78,41 @@ function activityLine(item: ActivityItem): string {
 }
 
 function contextLines(s: JobSnapshot): string[] {
-  const lines = [`task: ${firstLine(s.spec.task)}`];
-  if (s.spec.parentId) lines.push(`follow-up of ${s.spec.parentId} (conversation ${s.spec.rootId ?? s.spec.parentId})`);
+  const ap = s.spec.autopilot;
+  const lines = [`task: ${firstLine(ap?.goal ?? s.spec.task)}`];
+  if (ap) {
+    lines.push(
+      `autopilot round ${ap.round}/${ap.maxRounds}${ap.round > 1 ? ` (chain ${s.spec.rootId})` : ""} · ends by ${new Date(ap.deadline).toISOString().slice(0, 16).replace("T", " ")} UTC${ap.freshContext ? " · fresh context per round" : ""}`,
+    );
+  } else if (s.spec.parentId) {
+    lines.push(`follow-up of ${s.spec.parentId} (conversation ${s.spec.rootId ?? s.spec.parentId})`);
+  }
+  if (s.spec.team)
+    lines.push(
+      `team ${s.spec.team.teamId} · member ${s.spec.team.member}${s.spec.team.taskId ? ` · task ${s.spec.team.taskId}` : ""}`,
+    );
+  return lines;
+}
+
+/** Autopilot rounds of a chain, oldest first. */
+export function formatChain(rounds: JobSnapshot[], progressFile: string | undefined): string[] {
+  if (rounds.length === 0 || !rounds[0]?.spec.autopilot) return [];
+  const last = rounds.at(-1);
+  const cost = rounds.reduce((sum, round) => sum + round.usage.costUsd, 0);
+  const lines = [
+    "",
+    `## Autopilot: ${rounds.length} round${rounds.length === 1 ? "" : "s"}, $${cost.toFixed(3)} in total`,
+  ];
+  for (const round of rounds) {
+    const status = round.report?.status ?? round.state;
+    lines.push(
+      `- ${round.spec.autopilot?.round}. ${round.id} · ${status} · ${firstLine(round.report?.summary ?? round.stopReason ?? round.error ?? "", 120)}`,
+    );
+  }
+  if (last?.chainEnd) lines.push(`Chain ended: ${last.chainEnd}.`);
+  else if (last && !["succeeded", "failed", "aborted", "timed_out"].includes(last.state))
+    lines.push("The chain is still running.");
+  if (progressFile) lines.push(`Progress log: ${tildify(progressFile)}`);
   return lines;
 }
 
@@ -212,8 +245,12 @@ function worktreeSection(w: WorktreeRecord): string[] {
   return lines;
 }
 
-/** Final result of a finished job. */
-export function formatResult(s: JobSnapshot, detail: ResultDetail = "summary"): string {
+/** Final result of a finished job (for autopilot chains: the latest round plus the chain). */
+export function formatResult(
+  s: JobSnapshot,
+  detail: ResultDetail = "summary",
+  chain?: { rounds: JobSnapshot[]; progressFile?: string },
+): string {
   const lines = [headerLine(s), ...contextLines(s)];
   if (s.stopReason) lines.push(`stopped: ${s.stopReason}`);
   if (s.error) lines.push(`error: ${truncate(s.error, detail === "full" ? 8_000 : 1_500, "see stderr.log")}`);
@@ -250,6 +287,8 @@ export function formatResult(s: JobSnapshot, detail: ResultDetail = "summary"): 
   if (detail === "summary" && !s.report && s.state !== "succeeded" && s.recent.length > 0) {
     lines.push("", "## Last activity", ...s.recent.slice(-8).map(activityLine));
   }
+
+  if (chain) lines.push(...formatChain(chain.rounds, chain.progressFile));
 
   if (s.warnings.length > 0) lines.push(...list("Warnings", s.warnings));
 
@@ -334,11 +373,119 @@ function bytes(count: number): string {
 export function formatCleanup(report: CleanupReport, olderThanDays: number): string {
   const verb = report.dryRun ? "Would remove" : "Removed";
   const lines = [
-    `${verb} (finished more than ${olderThanDays} days ago): ${report.jobs.length} jobs, ${report.sessions} pi sessions, ${report.worktreeRecords.length} worktree records, ${report.branches.length} kept branches, ${report.hookState} hook state files — ${bytes(report.bytes)}.`,
+    `${verb} (finished more than ${olderThanDays} days ago): ${report.jobs.length} jobs, ${report.sessions} pi sessions, ${report.progressLogs} progress logs, ${report.teams.length} teams, ${report.worktreeRecords.length} worktree records, ${report.branches.length} kept branches, ${report.hookState} hook state files — ${bytes(report.bytes)}.`,
   ];
   if (report.jobs.length > 0) lines.push(`jobs: ${report.jobs.join(", ")}`);
   if (report.branches.length > 0) lines.push(`branches: ${report.branches.join(", ")}`);
   if (report.kept.length > 0) lines.push("", "Left alone:", ...report.kept.map((item) => `- ${item}`));
   if (report.dryRun) lines.push("", "This was a dry run. Call pi_cleanup with dry_run: false to delete.");
   return lines.join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Teams
+
+function teamHeader(team: TeamRecord): string {
+  const done = team.tasks.filter((t) => t.status === "done").length;
+  const working = team.members.filter((m) => m.currentJob).length;
+  const parts = [
+    team.name ? `${team.id} "${team.name}"` : team.id,
+    team.status,
+    formatDuration(Date.now() - team.createdAt),
+    `$${team.spentUsd.toFixed(team.spentUsd < 1 ? 3 : 2)}`,
+    `${team.members.length} members (${working} working)`,
+    `${done}/${team.tasks.length} tasks done`,
+  ];
+  if (team.merged) parts.push(`work ${team.merged}`);
+  return parts.join(" · ");
+}
+
+export interface TeamView {
+  /** Pending questions of member jobs: member, job id, question. */
+  questions: Array<{ member: string; jobId: string; input: PendingInput }>;
+  /** Activity of working members' jobs. */
+  activity: Map<string, string>;
+  changes?: { files: number; insertions: number; deletions: number };
+  /** Ids of new lead messages to show (a snapshot taken before rendering). */
+  shownMessages?: string[];
+}
+
+export function formatTeam(team: TeamRecord, view: TeamView, detail: ResultDetail = "summary"): string {
+  const lines = [teamHeader(team), `goal: ${firstLine(team.goal, 200)}`];
+  if (team.statusReason) lines.push(`status: ${team.statusReason}`);
+  lines.push("", "Members:");
+  for (const member of team.members) {
+    const activity = member.currentJob ? view.activity.get(member.currentJob) : undefined;
+    const doing = member.currentJob
+      ? `working on ${member.currentTask ?? "messages"} (${member.currentJob}${activity ? `, ${activity}` : ""})`
+      : member.status;
+    lines.push(
+      `- ${member.name}${member.profile ? ` [${member.profile}]` : ""}${member.model ? ` ${member.model}` : ""}: ${doing} · $${member.spentUsd.toFixed(3)}`,
+    );
+  }
+  lines.push("", "Tasks:");
+  if (team.tasks.length === 0) lines.push("- (none yet; add tasks with pi_team_tasks)");
+  for (const task of team.tasks) {
+    const who = task.owner ? ` · ${task.owner}` : task.assignee ? ` · for ${task.assignee}` : "";
+    const deps = task.dependsOn.length ? ` · after ${task.dependsOn.join(",")}` : "";
+    const tries = task.attempts > 0 ? ` · attempt ${task.attempts + (task.status === "in_progress" ? 1 : 0)}` : "";
+    lines.push(`- ${task.id} ${task.status}${who}${deps}${tries}: ${firstLine(task.title, 100)}`);
+    if (task.result && (detail === "full" || task.status !== "done")) {
+      lines.push(
+        `  last result (${task.result.status}, ${task.result.jobId}): ${firstLine(task.result.summary, detail === "full" ? 600 : 200)}`,
+      );
+    } else if (task.result && task.status === "done") {
+      lines.push(`  ${firstLine(task.result.summary, 160)}`);
+    }
+    const lastNote = task.notes.at(-1);
+    if (lastNote && task.status !== "done") lines.push(`  note (${lastNote.by}): ${firstLine(lastNote.text, 200)}`);
+  }
+  const forLead = team.messages.filter((m) => m.to === "lead");
+  const fresh = forLead.filter(
+    (m) => !m.seen && (view.shownMessages === undefined || view.shownMessages.includes(m.id)),
+  );
+  if (fresh.length > 0) {
+    lines.push("", `Messages for you (${fresh.length} new):`);
+    for (const message of fresh) lines.push(`- ${message.from}: ${message.text}`);
+  } else if (detail === "full" && forLead.length > 0) {
+    lines.push("", "Messages for you:");
+    for (const message of forLead.slice(-10)) lines.push(`- ${message.from}: ${message.text}`);
+  }
+  if (view.questions.length > 0) {
+    lines.push("", "⏸ Questions waiting for your answer (pi_respond):");
+    for (const { member, jobId, input } of view.questions) {
+      lines.push(`- ${member}: job_id "${jobId}", request_id "${input.id}" (${input.method}): ${input.title}`);
+      if (input.message) lines.push(`  ${input.message}`);
+    }
+  }
+  const changes = view.changes;
+  lines.push(
+    "",
+    `Team branch ${team.branch}: ${changes ? `${changes.files} files changed, +${changes.insertions} −${changes.deletions}` : "no changes yet"} (review: git -C ${tildify(team.repoRoot)} diff ${team.base.slice(0, 10)} ${team.branch})`,
+  );
+  if (detail === "full") {
+    lines.push(
+      "",
+      "Recent events:",
+      ...team.log.slice(-20).map((entry) => `- ${new Date(entry.at).toISOString().slice(11, 19)} ${entry.text}`),
+    );
+  }
+  const next: string[] = [];
+  if (view.questions.length) next.push("answer the questions with pi_respond");
+  if (fresh.length) next.push("reply with pi_team_message if needed");
+  if (team.status === "completed" && !team.merged)
+    next.push('review the team branch, then pi_team_merge with "apply", "keep_branch", or "discard"');
+  if (team.status === "active" && team.members.some((m) => m.currentJob))
+    next.push("pi_team_status with wait_s to wait for the next change");
+  if (team.status === "paused" || team.status === "stopped")
+    next.push("pi_team_resume to continue, or pi_team_merge to finish");
+  if (team.statusReason?.startsWith("stalled"))
+    next.push("unblock with pi_team_tasks (add, reassign, or reopen tasks)");
+  if (next.length) lines.push("", `Next: ${next.join("; ")}.`);
+  return lines.join("\n");
+}
+
+export function formatTeamList(teams: TeamRecord[]): string {
+  if (teams.length === 0) return "No teams.";
+  return teams.map((team) => `${teamHeader(team)}\n  ${firstLine(team.goal, 120)}`).join("\n");
 }

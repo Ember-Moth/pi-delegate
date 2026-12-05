@@ -91,10 +91,68 @@ async function loopUntil(predicate) {
   }
 }
 
+/** One request to the team host over its socket, as the real pi extension's team tools do. */
+async function member(op, args) {
+  const { connect } = await import("node:net");
+  return new Promise((resolve, reject) => {
+    const socket = connect(process.env.PI_DELEGATE_SOCKET);
+    let buffer = "";
+    socket.setEncoding("utf8");
+    socket.on("connect", () =>
+      socket.write(
+        `${JSON.stringify({
+          id: "1",
+          method: "member",
+          params: {
+            teamId: process.env.PI_DELEGATE_TEAM_ID,
+            member: process.env.PI_DELEGATE_MEMBER,
+            token: process.env.PI_DELEGATE_MEMBER_TOKEN,
+            op,
+            args,
+          },
+        })}\n`,
+      ),
+    );
+    socket.on("data", (chunk) => {
+      buffer += chunk;
+      if (!buffer.includes("\n")) return;
+      socket.end();
+      const record = JSON.parse(buffer.slice(0, buffer.indexOf("\n")));
+      if (record.error) reject(new Error(record.error));
+      else resolve(record.result);
+    });
+    socket.on("error", reject);
+  });
+}
+
+function gitIn(...args) {
+  return import("node:child_process").then(({ execFileSync }) =>
+    execFileSync("git", args, {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "f",
+        GIT_AUTHOR_EMAIL: "f@f",
+        GIT_COMMITTER_NAME: "f",
+        GIT_COMMITTER_EMAIL: "f@f",
+      },
+    }),
+  );
+}
+
 async function run(task) {
+  const autopilotRound = /^Autopilot round (\d+)/.exec(task);
+  const marker = /\[scenario:([a-z-]+)(?::([^\]]+))?\]/.exec(task);
   const scenario = task.startsWith("Message from the lead agent:")
     ? "redirect"
-    : (/\[scenario:([a-z-]+)\]/.exec(task)?.[1] ?? "ok");
+    : autopilotRound
+      ? "autopilot"
+      : /Your task T\d+: Plan the work/.test(task)
+        ? "plan"
+        : task.includes("You have messages:")
+          ? "messages"
+          : (marker?.[1] ?? "ok");
+  const param = marker?.[2];
   log({ kind: "scenario", scenario });
   out({ type: "agent_start" });
   out({ type: "turn_start" });
@@ -114,6 +172,91 @@ async function run(task) {
         confidence: "high",
       });
       out({ type: "turn_end", message: {}, toolResults: [] });
+      settle();
+      return;
+    case "autopilot": {
+      // Round 1 carries the [scenario:autopilot] marker; later rounds get the continuation prompt.
+      const round = autopilotRound ? Number(autopilotRound[1]) : 1;
+      const mode = process.env.FAKE_AUTOPILOT_MODE ?? "progress";
+      const doneAt = Number(process.env.FAKE_AUTOPILOT_DONE_AT ?? 3);
+      log({ kind: "autopilot-round", round, fresh: task.includes("You start with a fresh context") });
+      if (mode === "stall") {
+        report("partial", "still looking", { next_steps: ["look harder"] });
+      } else {
+        const { writeFileSync } = await import("node:fs");
+        writeFileSync(`round-${round}.txt`, `round ${round}\n`);
+        tool(`call-r${round}`, "write", { path: `round-${round}.txt` });
+        if (round >= doneAt) report("done", `finished in round ${round}`);
+        else report("partial", `round ${round} done`, { next_steps: [`do round ${round + 1}`] });
+      }
+      settle();
+      return;
+    }
+    case "team-edit": {
+      const { writeFileSync } = await import("node:fs");
+      const file = param ?? "team.txt";
+      writeFileSync(file, `written by ${process.env.PI_DELEGATE_MEMBER}\n`);
+      tool("call-t1", "write", { path: file });
+      report("done", `wrote ${file}`);
+      settle();
+      return;
+    }
+    case "team-conflict": {
+      const { writeFileSync } = await import("node:fs");
+      const file = param ?? "shared.txt";
+      if (task.includes("merge conflicts with the latest team branch")) {
+        // Resolve by keeping both versions.
+        writeFileSync(file, `resolved by ${process.env.PI_DELEGATE_MEMBER}\n`);
+        await gitIn("add", file);
+        await gitIn("commit", "-q", "--no-edit");
+        report("done", `resolved the conflict in ${file}`);
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, Number(process.env.FAKE_CONFLICT_DELAY_MS ?? 0)));
+        writeFileSync(file, `version of ${process.env.PI_DELEGATE_MEMBER}\n`);
+        report("done", `wrote ${file}`);
+      }
+      settle();
+      return;
+    }
+    case "team-add": {
+      const added = await member("add_task", {
+        title: "Follow-up [scenario:team-edit:followup.txt]",
+        description: "found while working",
+      });
+      const sent = await member("send", { to: "lead", message: "I added a follow-up task" });
+      const board = await member("board", {});
+      log({ kind: "team-ops", added, sent, board });
+      report("done", `added a task: ${added}`);
+      settle();
+      return;
+    }
+    case "team-block":
+      report("blocked", "need credentials", { open_questions: ["Which API key should I use?"] });
+      settle();
+      return;
+    case "team-bad-token": {
+      process.env.PI_DELEGATE_MEMBER_TOKEN = "wrong";
+      const outcome = await member("board", {}).then(
+        () => "accepted",
+        (error) => `rejected: ${error.message}`,
+      );
+      report("done", outcome);
+      settle();
+      return;
+    }
+    case "plan": {
+      await member("add_task", { title: "Part A [scenario:team-edit:a.txt]", description: "write a" });
+      await member("add_task", {
+        title: "Part B [scenario:team-edit:b.txt]",
+        description: "write b",
+        depends_on: ["T2"],
+      });
+      report("done", "planned 2 tasks");
+      settle();
+      return;
+    }
+    case "messages":
+      report("done", `read messages: ${/- (Message from [^\n]+)/.exec(task)?.[1] ?? "?"}`);
       settle();
       return;
     case "redirect":
@@ -150,6 +293,14 @@ async function run(task) {
       process.stderr.write("boom: fatal error in fake pi\n");
       process.exit(3);
       return;
+    case "slow-edit": {
+      const { writeFileSync } = await import("node:fs");
+      writeFileSync("partial.txt", "work in progress\n");
+      tool("call-se", "write", { path: "partial.txt" });
+      while (!aborted) await sleep(20);
+      settle(true);
+      return;
+    }
     case "slow":
       tool("call-1", "read", { path: "big.ts" });
       out({ type: "tool_execution_start", toolCallId: "call-slow", toolName: "bash", args: { command: "sleep 1000" } });
@@ -272,6 +423,7 @@ process.stdin.on("data", (chunk) => {
 });
 process.stdin.on("end", async () => {
   log({ kind: "stdin-end" });
+  aborted = true; // like pi: an orderly shutdown ends the current run
   await runDone;
   process.exit(0);
 });

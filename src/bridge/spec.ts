@@ -1,5 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import { startAutopilot } from "./autopilot.ts";
 import type { BridgeConfig } from "./config.ts";
 import { loadProfiles, type Profile, type ProfileSet, type ProfileSource } from "./profiles.ts";
 import { canWrite, type Isolation, type JobSpec, type ThinkingLevel } from "./types.ts";
@@ -21,14 +22,19 @@ export interface RunArgs {
   timeout_s?: number;
   max_turns?: number;
   max_cost_usd?: number;
+  max_rounds?: number;
+  fresh_context?: boolean;
+  total_timeout_s?: number;
 }
 
-export function defaultCwd(): string {
-  return process.env.CLAUDE_PROJECT_DIR || process.cwd();
+/** The calling Claude Code session's project directory (the daemon serves several). */
+export function defaultCwd(projectDir?: string): string {
+  return projectDir || process.env.CLAUDE_PROJECT_DIR || process.cwd();
 }
 
-export function resolveCwd(input: string | undefined): string {
-  const cwd = input ? (isAbsolute(input) ? input : resolve(defaultCwd(), input)) : defaultCwd();
+export function resolveCwd(input: string | undefined, projectDir?: string): string {
+  const base = defaultCwd(projectDir);
+  const cwd = input ? (isAbsolute(input) ? input : resolve(base, input)) : base;
   let isDir = false;
   try {
     isDir = statSync(cwd).isDirectory();
@@ -53,8 +59,12 @@ export async function profilesFor(config: BridgeConfig, cwd: string): Promise<Pr
 }
 
 /** Combine pi_run arguments, the chosen profile, and bridge defaults into a job spec. */
-export async function buildSpec(args: RunArgs, config: BridgeConfig): Promise<{ spec: JobSpec; notes: string[] }> {
-  const cwd = resolveCwd(args.cwd);
+export async function buildSpec(
+  args: RunArgs,
+  config: BridgeConfig,
+  projectDir?: string,
+): Promise<{ spec: JobSpec; notes: string[] }> {
+  const cwd = resolveCwd(args.cwd, projectDir);
   const notes: string[] = [];
   let profile: Profile | undefined;
   if (args.profile) {
@@ -89,6 +99,16 @@ export async function buildSpec(args: RunArgs, config: BridgeConfig): Promise<{ 
   }
 
   const systemPrompt = [profile?.prompt, args.system_prompt].filter((part) => part?.trim()).join("\n\n");
+  const timeoutS = args.timeout_s ?? profile?.timeoutS ?? config.defaultTimeoutS;
+  const autopilot = startAutopilot({
+    task: args.task,
+    maxRounds: args.max_rounds,
+    roundTimeoutS: timeoutS,
+    totalTimeoutS: args.total_timeout_s,
+    freshContext: args.fresh_context,
+    maxTurns: args.max_turns ?? profile?.maxTurns,
+    maxCostUsd: args.max_cost_usd ?? profile?.maxCostUsd,
+  });
   const spec: JobSpec = {
     task: args.task,
     cwd,
@@ -99,9 +119,10 @@ export async function buildSpec(args: RunArgs, config: BridgeConfig): Promise<{ 
     tools,
     extensions: profile?.extensions,
     systemPrompt: systemPrompt || undefined,
-    timeoutS: args.timeout_s ?? profile?.timeoutS ?? config.defaultTimeoutS,
+    timeoutS: autopilot ? Math.min(timeoutS, Math.ceil((autopilot.deadline - Date.now()) / 1000)) : timeoutS,
     maxTurns: args.max_turns ?? profile?.maxTurns,
     maxCostUsd: args.max_cost_usd ?? profile?.maxCostUsd,
+    autopilot,
     isolation,
     includeUncommitted: args.include_uncommitted ?? true,
     forkSession,

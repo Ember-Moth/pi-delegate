@@ -8,13 +8,16 @@ import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join as join3 } from "node:path";
 
 // src/bridge/config.ts
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 var DEFAULT_TOOLS = ["read", "grep", "find", "ls"];
 var DEFAULT_SCRUB_ENV = ["ANTHROPIC_*", "CLAUDECODE", "CLAUDE_CODE_*", "CLAUDE_PLUGIN_*"];
 var DEFAULT_WORKTREE_DEP_DIRS = ["node_modules", ".venv", "venv"];
+var MAX_ROUND_TIMEOUT_S = 24 * 3600;
+var MAX_TOTAL_TIMEOUT_S = 7 * 24 * 3600;
 function positiveInt(value, fallback) {
   if (value === void 0 || value.trim() === "") return fallback;
   const parsed = Number(value);
@@ -37,6 +40,17 @@ function resolvePiBin(env) {
   const managed = join(homedir(), ".pi", "agent", "bin", "pi");
   if (existsSync(managed)) return managed;
   return "pi";
+}
+function socketPathFor(home) {
+  const preferred = join(home, "daemon.sock");
+  if (Buffer.byteLength(preferred) < 100) return preferred;
+  const hash = createHash("sha1").update(home).digest("hex").slice(0, 12);
+  return join(tmpdir(), `pi-delegate-${hash}.sock`);
+}
+function nonNegativeInt(value, fallback) {
+  if (value === void 0 || value.trim() === "") return fallback;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
 function piExtensions(value) {
   const trimmed = value?.trim() ?? "";
@@ -82,7 +96,17 @@ function loadConfig(env = process.env) {
     uiTimeoutMs: positiveInt(env.PI_DELEGATE_UI_TIMEOUT_S, 600) * 1e3,
     protectSecrets: flag(env.PI_DELEGATE_PROTECT_SECRETS, true),
     ...piExtensions(env.PI_DELEGATE_PI_EXTENSIONS),
-    sandbox: oneOf(env.PI_DELEGATE_SANDBOX, ["auto", "off"], "auto")
+    sandbox: oneOf(env.PI_DELEGATE_SANDBOX, ["auto", "off"], "auto"),
+    daemon: flag(env.PI_DELEGATE_DAEMON, true) ? "auto" : "off",
+    daemonIdleS: positiveInt(env.PI_DELEGATE_DAEMON_IDLE_S, 900),
+    socketPath: env.PI_DELEGATE_SOCKET_PATH ?? socketPathFor(home),
+    tokenPath: join(home, "daemon.token"),
+    threadsDir: join(home, "threads"),
+    teamsDir: join(home, "teams"),
+    checkpointMinutes: nonNegativeInt(env.PI_DELEGATE_CHECKPOINT_MIN, 10),
+    notify: flag(env.PI_DELEGATE_NOTIFY, true),
+    notifyAfterS: nonNegativeInt(env.PI_DELEGATE_NOTIFY_AFTER_S, 120),
+    keepAwake: flag(env.PI_DELEGATE_KEEP_AWAKE, true)
   };
 }
 
@@ -161,11 +185,10 @@ function minutes(ms) {
 await runHook(async (input) => {
   if (input.stop_hook_active) return;
   const config = loadConfig();
-  if (!existsSync2(config.jobsDir)) return;
   const ancestors = new Set(ancestorPids());
   const ownedHere = (job) => input.session_id !== void 0 && job.owner?.claudeSession === input.session_id || job.owner?.claudePid !== void 0 && ancestors.has(job.owner.claudePid);
   const now = Date.now();
-  const ids = (await readdir(config.jobsDir)).filter((id) => /^pi-[a-z0-9]{6,}$/.test(id));
+  const ids = existsSync2(config.jobsDir) ? (await readdir(config.jobsDir)).filter((id) => /^pi-[a-z0-9]{6,}$/.test(id)) : [];
   const jobs = [];
   for (const id of ids) {
     try {
@@ -190,7 +213,8 @@ await runHook(async (input) => {
   const seenRoots = /* @__PURE__ */ new Set();
   for (const job of jobs.sort((a, b) => a.createdAt - b.createdAt)) {
     if (!TERMINAL_STATES.has(job.state)) {
-      if (!processAlive(job.owner?.bridgePid)) continue;
+      if (!processAlive(job.owner?.hostPid)) continue;
+      if (job.spec.team) continue;
       const age = minutes(now - (job.startedAt ?? job.createdAt));
       const pending = job.pendingInput?.[0];
       if (pending) {
@@ -211,7 +235,28 @@ await runHook(async (input) => {
       unmerged.push(`${job.id} (${files} changed file${files === 1 ? "" : "s"} on ${worktree.branch})`);
     }
   }
-  if (running.length + waiting.length + unmerged.length === 0) return;
+  const teamNotes = [];
+  if (existsSync2(config.teamsDir)) {
+    for (const id of (await readdir(config.teamsDir)).filter((name) => /^team-[a-z0-9]{6,}$/.test(name))) {
+      const path = join3(config.teamsDir, id, "team.json");
+      try {
+        if (now - (await stat(path)).mtimeMs > RECENT_MS) continue;
+      } catch {
+        continue;
+      }
+      const team = await readJson(path);
+      if (!team || team.merged) continue;
+      const mine = input.session_id !== void 0 && team.owner.claudeSession === input.session_id || team.owner.claudePid !== void 0 && ancestors.has(team.owner.claudePid);
+      if (!mine) continue;
+      const working = team.members.filter((m) => m.currentJob).length;
+      const unseen = team.messages.filter((m) => m.to === "lead" && !m.seen).length;
+      const done = team.tasks.filter((t) => t.status === "done").length;
+      const state = `${team.status}, ${done}/${team.tasks.length} tasks done${working ? `, ${working} working` : ""}${unseen ? `, ${unseen} new message(s) for you` : ""}`;
+      if (!fresh(`team:${id}:${team.status}:${done}:${unseen}`)) continue;
+      teamNotes.push(`${id} (${state})`);
+    }
+  }
+  if (running.length + waiting.length + unmerged.length + teamNotes.length === 0) return;
   await mkdir(join3(config.home, "hook-state"), { recursive: true });
   await writeFile(statePath, `${JSON.stringify({ reminded: [...reminded].slice(-500) })}
 `);
@@ -225,6 +270,11 @@ await runHook(async (input) => {
   if (unmerged.length) {
     parts.push(
       `Finished with unmerged worktree changes: ${unmerged.join("; ")}. Review them, then pi_merge with "apply", "keep_branch", or "discard", or tell the user they are waiting.`
+    );
+  }
+  if (teamNotes.length) {
+    parts.push(
+      `Teams: ${teamNotes.join("; ")}. Check them with pi_team_status, answer messages, and when a team is completed review its branch and pi_team_merge \u2014 or tell the user the team keeps working in the background.`
     );
   }
   emit({ decision: "block", reason: parts.join("\n") });

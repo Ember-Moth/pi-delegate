@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -81,7 +82,32 @@ export interface BridgeConfig {
   piExtensionList: string[];
   /** "auto": run pi's bash in an OS sandbox (Seatbelt on macOS, bubblewrap on Linux) when usable. */
   sandbox: "auto" | "off";
+  /**
+   * "auto": jobs run in a shared background daemon that outlives Claude Code
+   * sessions; "off": jobs run inside the MCP bridge and stop with it.
+   */
+  daemon: "auto" | "off";
+  /** The daemon exits after this long without jobs, active teams, or clients. */
+  daemonIdleS: number;
+  /** Unix socket of the daemon (also used by team members' tools) and the file with its client token. */
+  socketPath: string;
+  tokenPath: string;
+  /** Per-conversation progress files. */
+  threadsDir: string;
+  teamsDir: string;
+  /** Commit running worktree jobs this often, so a crash loses little. 0 disables. */
+  checkpointMinutes: number;
+  /** Desktop notifications when long jobs, autopilot chains, or teams need attention. */
+  notify: boolean;
+  /** Only notify about jobs that ran at least this long. */
+  notifyAfterS: number;
+  /** Keep the machine from idle-sleeping while jobs run (macOS caffeinate). */
+  keepAwake: boolean;
 }
+
+/** Upper limits for time budgets (seconds). */
+export const MAX_ROUND_TIMEOUT_S = 24 * 3600;
+export const MAX_TOTAL_TIMEOUT_S = 7 * 24 * 3600;
 
 function positiveInt(value: string | undefined, fallback: number): number {
   if (value === undefined || value.trim() === "") return fallback;
@@ -126,6 +152,20 @@ export function scrubEnvironment(env: NodeJS.ProcessEnv, patterns: string[]): No
     if (!matchers.some((matcher) => matcher.test(key))) result[key] = value;
   }
   return result;
+}
+
+/** Unix socket paths are limited to ~104 bytes; fall back to a short path in the temp directory. */
+function socketPathFor(home: string): string {
+  const preferred = join(home, "daemon.sock");
+  if (Buffer.byteLength(preferred) < 100) return preferred;
+  const hash = createHash("sha1").update(home).digest("hex").slice(0, 12);
+  return join(tmpdir(), `pi-delegate-${hash}.sock`);
+}
+
+function nonNegativeInt(value: string | undefined, fallback: number): number {
+  if (value === undefined || value.trim() === "") return fallback;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
 function piExtensions(value: string | undefined): Pick<BridgeConfig, "piExtensions" | "piExtensionList"> {
@@ -179,5 +219,27 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
     protectSecrets: flag(env.PI_DELEGATE_PROTECT_SECRETS, true),
     ...piExtensions(env.PI_DELEGATE_PI_EXTENSIONS),
     sandbox: oneOf(env.PI_DELEGATE_SANDBOX, ["auto", "off"] as const, "auto"),
+    daemon: flag(env.PI_DELEGATE_DAEMON, true) ? "auto" : "off",
+    daemonIdleS: positiveInt(env.PI_DELEGATE_DAEMON_IDLE_S, 900),
+    socketPath: env.PI_DELEGATE_SOCKET_PATH ?? socketPathFor(home),
+    tokenPath: join(home, "daemon.token"),
+    threadsDir: join(home, "threads"),
+    teamsDir: join(home, "teams"),
+    checkpointMinutes: nonNegativeInt(env.PI_DELEGATE_CHECKPOINT_MIN, 10),
+    notify: flag(env.PI_DELEGATE_NOTIFY, true),
+    notifyAfterS: nonNegativeInt(env.PI_DELEGATE_NOTIFY_AFTER_S, 120),
+    keepAwake: flag(env.PI_DELEGATE_KEEP_AWAKE, true),
   };
+}
+
+/**
+ * Hash of the settings that change how the host behaves, so a bridge can tell
+ * whether a running daemon was started with different settings.
+ */
+export function configFingerprint(env: NodeJS.ProcessEnv = process.env): string {
+  const relevant = Object.keys(env)
+    .filter((key) => key.startsWith("PI_DELEGATE_"))
+    .sort()
+    .map((key) => `${key}=${env[key]}`);
+  return createHash("sha1").update(relevant.join("\n")).digest("hex").slice(0, 16);
 }

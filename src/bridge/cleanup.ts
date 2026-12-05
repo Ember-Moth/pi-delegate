@@ -3,7 +3,7 @@ import { readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { BridgeConfig } from "./config.ts";
 import { git } from "./git.ts";
-import { type JobSnapshot, TERMINAL_STATES, type WorktreeRecord } from "./types.ts";
+import { type JobSnapshot, TERMINAL_STATES, type TeamRecord, type WorktreeRecord } from "./types.ts";
 
 export interface CleanupOptions {
   olderThanDays: number;
@@ -19,6 +19,8 @@ export interface CleanupReport {
   sessions: number;
   worktreeRecords: string[];
   branches: string[];
+  teams: string[];
+  progressLogs: number;
   hookState: number;
   bytes: number;
   /** Things left alone that may need attention. */
@@ -62,6 +64,8 @@ export async function cleanup(config: BridgeConfig, options: CleanupOptions): Pr
     sessions: 0,
     worktreeRecords: [],
     branches: [],
+    teams: [],
+    progressLogs: 0,
     hookState: 0,
     bytes: 0,
     kept: [],
@@ -100,12 +104,32 @@ export async function cleanup(config: BridgeConfig, options: CleanupOptions): Pr
     report.worktreeRecords.push(record.rootId);
   }
 
+  // Teams: finished (merged) ones go; jobs of the others stay.
+  const keptTeams = new Set<string>();
+  if (existsSync(config.teamsDir)) {
+    for (const id of await readdir(config.teamsDir)) {
+      const team = await readJson<TeamRecord>(join(config.teamsDir, id, "team.json"));
+      if (!team) continue;
+      if (team.merged && team.updatedAt < cutoff) {
+        await remove(join(config.teamsDir, id));
+        report.teams.push(id);
+      } else {
+        keptTeams.add(id);
+        if (!team.merged && team.updatedAt < cutoff) {
+          report.kept.push(`team ${id} (${team.status}, work not merged; pi_team_merge to finish it)`);
+        }
+      }
+    }
+  }
+
   // Jobs, and the sessions only they refer to.
   const jobIds = existsSync(config.jobsDir)
     ? (await readdir(config.jobsDir)).filter((id) => /^pi-[a-z0-9]{6,}$/.test(id))
     : [];
   const keptSessions = new Set<string>();
   const doomedSessions = new Set<string>();
+  const keptRoots = new Set<string>();
+  const removedRoots = new Set<string>();
   for (const id of jobIds) {
     const record = await readJson<JobSnapshot>(join(config.jobsDir, id, "job.json"));
     const finishedAt = record?.endedAt ?? record?.createdAt ?? 0;
@@ -114,12 +138,16 @@ export async function cleanup(config: BridgeConfig, options: CleanupOptions): Pr
       !options.liveJobs.has(id) &&
       TERMINAL_STATES.has(record.state) &&
       finishedAt < cutoff &&
-      !activeRoots.has(record.spec.rootId ?? id);
+      !activeRoots.has(record.spec.rootId ?? id) &&
+      !(record.spec.team && keptTeams.has(record.spec.team.teamId));
     const session = record?.sessionFile;
+    const rootId = record?.spec.rootId ?? id;
     if (!removable) {
       if (session) keptSessions.add(session);
+      keptRoots.add(rootId);
       continue;
     }
+    removedRoots.add(rootId);
     if (session?.startsWith(config.sessionsDir)) doomedSessions.add(session);
     await remove(join(config.jobsDir, id));
     report.jobs.push(id);
@@ -129,6 +157,14 @@ export async function cleanup(config: BridgeConfig, options: CleanupOptions): Pr
     if (keptSessions.has(session) || !existsSync(session)) continue;
     await remove(session);
     report.sessions += 1;
+  }
+
+  // Progress logs of conversations with no jobs left.
+  for (const rootId of removedRoots) {
+    const dir = join(config.threadsDir, rootId);
+    if (keptRoots.has(rootId) || !existsSync(dir)) continue;
+    await remove(dir);
+    report.progressLogs += 1;
   }
 
   // Reminder bookkeeping of the Stop hook.

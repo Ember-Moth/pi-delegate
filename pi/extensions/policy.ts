@@ -24,6 +24,8 @@ export interface DelegatePolicy {
   sandbox: "auto" | "off";
   /** Extra directories bash may write in write jobs (for example the worktree's git directories). */
   extraWritable: string[];
+  /** Files that must never be read (the pi-delegate daemon's client token). */
+  denyRead: string[];
 }
 
 export type Verdict = { action: "allow" } | { action: "deny"; reason: string } | { action: "ask"; reason: string };
@@ -44,6 +46,7 @@ export function parsePolicy(json: string | undefined): DelegatePolicy | undefine
       extraWritable: Array.isArray(value.extraWritable)
         ? value.extraWritable.filter((path) => typeof path === "string")
         : [],
+      denyRead: Array.isArray(value.denyRead) ? value.denyRead.filter((path) => typeof path === "string") : [],
     };
   } catch {
     return undefined;
@@ -93,6 +96,9 @@ export function secretKind(path: string): string | undefined {
 }
 
 function checkRead(path: string, policy: DelegatePolicy): Verdict {
+  if ((policy.denyRead ?? []).some((denied) => realish(denied) === path)) {
+    return { action: "deny", reason: `reading ${path} is not allowed` };
+  }
   const secret = policy.protectSecrets ? secretKind(path) : undefined;
   return secret ? { action: "deny", reason: `reading ${secret} (${path}) is not allowed` } : ALLOW;
 }
@@ -202,6 +208,10 @@ function checkBash(command: string, policy: DelegatePolicy): Verdict {
   const stripped = stripQuoted(command);
   const always = firstMatch(ALWAYS_DENY, command, stripped);
   if (always) return { action: "deny", reason: `${always.reason} is never allowed in delegated jobs` };
+  for (const denied of policy.denyRead ?? []) {
+    if (command.includes(basename(denied)))
+      return { action: "deny", reason: `the command references ${basename(denied)}` };
+  }
 
   if (policy.protectSecrets) {
     for (const token of command.split(/[\s'"`;|&()<>=]+/)) {

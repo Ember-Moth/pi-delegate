@@ -53,7 +53,7 @@ describe("PreToolUse hook", () => {
   const decision = (output) => output?.hookSpecificOutput?.permissionDecision;
 
   test("allows read-only status tools", () => {
-    for (const name of ["pi_wait", "pi_result", "pi_jobs", "pi_profiles"]) {
+    for (const name of ["pi_wait", "pi_result", "pi_jobs", "pi_profiles", "pi_team_status"]) {
       const output = runHook("pre-tool-use", { tool_name: TOOL(name), tool_input: { job_id: "pi-aaaaaa" } }, env);
       assert.equal(output.hookSpecificOutput.hookEventName, "PreToolUse");
       assert.equal(decision(output), "allow", name);
@@ -159,7 +159,7 @@ describe("PreToolUse hook", () => {
 });
 
 describe("Stop hook", () => {
-  const owner = (session) => ({ bridgePid: process.pid, claudePid: 999_999, claudeSession: session });
+  const owner = (session) => ({ hostPid: process.pid, claudePid: 999_999, claudeSession: session });
 
   test("reminds about running, waiting, and unmerged jobs from this session only", () => {
     const home = tempDir();
@@ -170,7 +170,7 @@ describe("Stop hook", () => {
       pendingInput: [{ id: "ui-7", method: "confirm", title: "Allow rm -rf dist?", at: 0, expiresAt: 0 }],
     });
     writeJob(home, { id: "pi-other1", owner: owner("s2") });
-    writeJob(home, { id: "pi-dead01", owner: { ...owner("s1"), bridgePid: 999_999 } });
+    writeJob(home, { id: "pi-dead01", owner: { ...owner("s1"), hostPid: 999_999 } });
     writeJob(home, {
       id: "pi-done01",
       owner: owner("s1"),
@@ -216,6 +216,25 @@ describe("Stop hook", () => {
     const again = runHook("stop", { session_id: "s1" }, { PI_DELEGATE_HOME: home });
     assert.match(again.reason, /pi-run001 asks: "Allow npm install\?"/);
     assert.doesNotMatch(again.reason, /pi-ask001|pi-done01/);
+  });
+
+  test("reminds about teams this session started", () => {
+    const home = tempDir();
+    mkdirSync(join(home, "teams", "team-abc123"), { recursive: true });
+    const team = {
+      id: "team-abc123",
+      status: "completed",
+      owner: owner("s1"),
+      members: [{ name: "wes" }],
+      tasks: [{ status: "done" }, { status: "done" }],
+      messages: [{ to: "lead", seen: false, text: "done" }],
+    };
+    writeFileSync(join(home, "teams", "team-abc123", "team.json"), JSON.stringify(team));
+    const output = runHook("stop", { session_id: "s1" }, { PI_DELEGATE_HOME: home });
+    assert.match(output.reason, /Teams: team-abc123 \(completed, 2\/2 tasks done, 1 new message\(s\) for you\)/);
+    assert.equal(runHook("stop", { session_id: "s1" }, { PI_DELEGATE_HOME: home }), undefined, "once per situation");
+    writeFileSync(join(home, "teams", "team-abc123", "team.json"), JSON.stringify({ ...team, merged: "applied" }));
+    assert.equal(runHook("stop", { session_id: "s1" }, { PI_DELEGATE_HOME: home }), undefined, "merged teams are done");
   });
 
   test("stays quiet without jobs", () => {

@@ -8,7 +8,14 @@ import { tempDir } from "./helpers.mjs";
 const { evaluateToolCall, parsePolicy, secretKind } = await import("../pi/extensions/policy.ts");
 
 const root = tempDir("pi-delegate-policy-");
-const readOnly = { writeRoots: [root], bash: "read-only", isolated: false, protectSecrets: true, askTimeoutMs: 1000 };
+const readOnly = {
+  writeRoots: [root],
+  bash: "read-only",
+  isolated: false,
+  protectSecrets: true,
+  askTimeoutMs: 1000,
+  denyRead: ["/home/me/.pi-delegate/daemon.token"],
+};
 const fullInPlace = { ...readOnly, bash: "full" };
 const fullIsolated = { ...fullInPlace, isolated: true };
 
@@ -104,6 +111,14 @@ describe("policy: bash", () => {
     }
   });
 
+  test("the daemon token cannot be read in any way", () => {
+    assert.match(bash("cat ~/.pi-delegate/daemon.token", fullIsolated).reason, /daemon\.token/);
+    assert.match(
+      evaluateToolCall("read", { path: "/home/me/.pi-delegate/daemon.token" }, readOnly, root).reason,
+      /not allowed/,
+    );
+  });
+
   test("commands that reference secrets are denied", () => {
     assert.match(bash("cat .env", fullIsolated).reason, /an \.env file/);
     assert.match(bash("source .env.local && npm start", fullIsolated).reason, /an \.env file/);
@@ -169,6 +184,7 @@ describe("policy: parsing", () => {
       askTimeoutMs: 600_000,
       sandbox: "auto",
       extraWritable: [],
+      denyRead: [],
     });
     assert.equal(parsePolicy('{"bash":"weird"}').bash, "read-only");
   });

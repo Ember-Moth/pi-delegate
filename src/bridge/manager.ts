@@ -1,10 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { appendProgress, decideNextRound } from "./autopilot.ts";
 import type { BridgeConfig } from "./config.ts";
 import { type InputAnswer, Job } from "./job.ts";
-import { type JobOwner, type JobSnapshot, type JobSpec, type PendingInput, TERMINAL_STATES } from "./types.ts";
+import {
+  type AutopilotState,
+  type JobOwner,
+  type JobSnapshot,
+  type JobSpec,
+  type PendingInput,
+  TERMINAL_STATES,
+} from "./types.ts";
 import { type ApplyResult, Worktrees } from "./worktree.ts";
 
 const ID_PATTERN = /^pi-[a-z0-9]{6,}$/;
@@ -15,6 +23,8 @@ export interface FollowUpOptions {
   timeoutS?: number;
   maxTurns?: number;
   maxCostUsd?: number;
+  /** Continue in autopilot from this follow-up. */
+  autopilot?: AutopilotState;
 }
 
 export interface MergeOutcome {
@@ -24,7 +34,7 @@ export interface MergeOutcome {
   message: string;
 }
 
-function processAlive(pid: number | undefined): boolean {
+export function processAlive(pid: number | undefined): boolean {
   if (!pid) return false;
   try {
     process.kill(pid, 0);
@@ -40,29 +50,48 @@ function processAlive(pid: number | undefined): boolean {
  */
 export class JobManager {
   readonly worktrees: Worktrees;
+  /** Called (before waiters wake) for jobs a team started; set by the TeamManager. */
+  teamHook: ((job: Job) => Promise<void>) | undefined;
   private readonly config: BridgeConfig;
   private readonly log: (message: string) => void;
-  private readonly owner: JobOwner;
   private readonly jobs = new Map<string, Job>();
   private readonly queue: Job[] = [];
   private readonly running = new Set<Job>();
+  private readonly finishListeners = new Set<(job: Job) => void>();
+  private readonly countListeners = new Set<(live: number) => void>();
   private shuttingDown = false;
 
-  constructor(config: BridgeConfig, log: (message: string) => void, owner: JobOwner) {
+  constructor(config: BridgeConfig, log: (message: string) => void) {
     this.config = config;
     this.log = log;
-    this.owner = owner;
     this.worktrees = new Worktrees(config, log);
   }
 
-  async create(spec: JobSpec): Promise<Job> {
-    if (this.shuttingDown) throw new Error("the pi bridge is shutting down");
+  /** Notified after a job finished and its follow-up work (next round, team update) was started. */
+  onFinish(listener: (job: Job) => void): () => void {
+    this.finishListeners.add(listener);
+    return () => this.finishListeners.delete(listener);
+  }
+
+  /** Notified whenever the number of live (queued or running) jobs changes. */
+  onLiveCount(listener: (live: number) => void): () => void {
+    this.countListeners.add(listener);
+    return () => this.countListeners.delete(listener);
+  }
+
+  get liveCount(): number {
+    return [...this.jobs.values()].filter((job) => !job.isTerminal).length;
+  }
+
+  async create(spec: JobSpec, owner: JobOwner): Promise<Job> {
+    if (this.shuttingDown) throw new Error("pi-delegate is shutting down");
     const id = this.newId();
     const job = new Job(id, spec, {
       config: this.config,
       worktrees: this.worktrees,
-      owner: this.owner,
+      owner,
       log: this.log,
+      onFinished: (finished) => this.onFinished(finished),
       onSettled: (settled) => this.onSettled(settled),
     });
     this.jobs.set(id, job);
@@ -70,12 +99,13 @@ export class JobManager {
     this.queue.push(job);
     this.log(`job ${id}: created in ${spec.cwd}${spec.parentId ? ` (follow-up of ${spec.parentId})` : ""}`);
     this.pump();
+    this.emitCount();
     return job;
   }
 
   /** Continue a finished job's pi session with a new message, as a new job in the same conversation. */
-  async followUp(parentId: string, message: string, options: FollowUpOptions): Promise<Job> {
-    const parent = await this.find(parentId);
+  async followUp(parentId: string, message: string, options: FollowUpOptions, owner: JobOwner): Promise<Job> {
+    const parent = await this.find(await this.latestId(parentId));
     if (!parent) throw new Error(`unknown job: ${parentId}`);
     if (!TERMINAL_STATES.has(parent.state)) {
       throw new Error(`job ${parentId} is still ${parent.state}; use pi_steer to redirect it or pi_wait for it first`);
@@ -99,15 +129,32 @@ export class JobManager {
       forkSession: undefined,
       // Keep using the model the parent actually ran with.
       model: parent.spec.model ?? parent.model,
+      autopilot: options.autopilot,
+      team: undefined,
     };
+    if (parent.spec.team)
+      throw new Error(
+        `job ${parentId} belongs to team ${parent.spec.team.teamId}; message the member with pi_team_message`,
+      );
     // Re-check synchronously: another follow-up may have been created while we awaited.
     const raced = [...this.jobs.values()].find((job) => job.rootId === rootId && !job.isTerminal);
     if (raced) throw new Error(`job ${raced.id} in the same conversation is still running; wait for it first`);
-    return this.create(spec);
+    return this.create(spec, owner);
   }
 
   get(id: string): Job | undefined {
     return this.jobs.get(id);
+  }
+
+  /** The latest round of an autopilot chain starting at (or passing through) `id`. */
+  async latestId(id: string): Promise<string> {
+    let current = id;
+    for (let i = 0; i < 1000; i++) {
+      const record = await this.find(current);
+      if (!record?.next) return current;
+      current = record.next;
+    }
+    return current;
   }
 
   /** Position in the queue (1-based), or undefined when not queued. */
@@ -133,7 +180,7 @@ export class JobManager {
       const records = await Promise.all(ids.map((id) => readRecord(join(this.config.jobsDir, id, "job.json"))));
       for (const record of records) {
         if (!record) continue;
-        if (!TERMINAL_STATES.has(record.state) && !processAlive(record.owner?.bridgePid)) {
+        if (!TERMINAL_STATES.has(record.state) && !processAlive(record.owner?.hostPid)) {
           record.warnings = [...record.warnings, "this job's bridge process ended before the job finished"];
         }
         byId.set(record.id, record);
@@ -220,7 +267,7 @@ export class JobManager {
     const worktree = await this.worktrees.load(rootId);
     if (worktree?.activeJob && !this.jobs.has(worktree.activeJob)) {
       const other = await this.find(worktree.activeJob);
-      if (other && !TERMINAL_STATES.has(other.state) && processAlive(other.owner?.bridgePid)) return other.id;
+      if (other && !TERMINAL_STATES.has(other.state) && processAlive(other.owner?.hostPid)) return other.id;
     }
     return undefined;
   }
@@ -231,6 +278,83 @@ export class JobManager {
     if (TERMINAL_STATES.has(record.state))
       return `job ${id} already finished (${record.state}); use pi_follow_up to continue it`;
     return `job ${id} is not running in this session`;
+  }
+
+  /**
+   * Mark jobs whose host process died (crash, reboot, daemon stop) as aborted,
+   * commit what their worktrees hold, and release the worktrees, so they can
+   * be continued with pi_follow_up.
+   */
+  async recoverInterrupted(): Promise<string[]> {
+    if (!existsSync(this.config.jobsDir)) return [];
+    const recovered: string[] = [];
+    for (const id of await readdir(this.config.jobsDir)) {
+      if (!ID_PATTERN.test(id) || this.jobs.has(id)) continue;
+      const path = join(this.config.jobsDir, id, "job.json");
+      const record = await readRecord(path);
+      if (!record || TERMINAL_STATES.has(record.state) || processAlive(record.owner?.hostPid)) continue;
+      record.state = "aborted";
+      record.stopReason =
+        "interrupted: pi-delegate stopped while the job ran (crash, reboot, or daemon exit); continue it with pi_follow_up";
+      record.endedAt = Date.now();
+      record.pendingInput = [];
+      record.activity = undefined;
+      const rootId = record.spec.rootId ?? record.id;
+      const worktree = record.spec.isolation === "worktree" ? await this.worktrees.load(rootId) : undefined;
+      if (worktree?.status === "active" && worktree.activeJob === id) {
+        try {
+          record.worktree = await this.worktrees.commitRun(worktree, id, "work saved after an interruption");
+        } catch (error) {
+          record.warnings = [
+            ...record.warnings,
+            `could not commit the worktree after the interruption: ${String(error)}`,
+          ];
+        }
+        worktree.activeJob = undefined;
+        await this.worktrees.save(worktree);
+      }
+      await writeFile(path, `${JSON.stringify(record, null, 2)}\n`);
+      recovered.push(id);
+      this.log(`job ${id}: marked interrupted`);
+    }
+    return recovered;
+  }
+
+  private async onFinished(job: Job): Promise<void> {
+    const snapshot = job.snapshot();
+    if (!snapshot.spec.team) {
+      await appendProgress(this.config, snapshot).catch((error: unknown) => {
+        this.log(`job ${job.id}: progress log failed: ${String(error)}`);
+      });
+    }
+    if (snapshot.spec.autopilot) await this.continueChain(job);
+    if (snapshot.spec.team && this.teamHook) await this.teamHook(job);
+  }
+
+  /** Start the next autopilot round, or record why the chain ends. */
+  private async continueChain(job: Job): Promise<void> {
+    const snapshot = job.snapshot();
+    const previous = snapshot.spec.parentId ? await this.find(snapshot.spec.parentId) : undefined;
+    const decision = await decideNextRound(this.config, snapshot, previous?.spec.autopilot ? previous : undefined);
+    if (!decision) return;
+    if ("end" in decision || this.shuttingDown) {
+      const reason = "end" in decision ? decision.end : "pi-delegate is shutting down";
+      await job.setChain(undefined, reason);
+      this.log(`job ${job.id}: autopilot chain ended (${reason})`);
+      return;
+    }
+    try {
+      const next = await this.create(decision.next, job.owner);
+      await job.setChain(next.id, undefined);
+      this.log(`job ${job.id}: autopilot round ${decision.next.autopilot?.round} is ${next.id}`);
+    } catch (error) {
+      await job.setChain(undefined, `could not start the next round: ${String(error)}`);
+    }
+  }
+
+  private emitCount(): void {
+    const live = this.liveCount;
+    for (const listener of this.countListeners) listener(live);
   }
 
   private pump(): void {
@@ -247,6 +371,8 @@ export class JobManager {
     if (index !== -1) this.queue.splice(index, 1); // aborted while queued
     this.running.delete(job);
     this.pump();
+    for (const listener of this.finishListeners) listener(job);
+    this.emitCount();
   }
 
   private newId(): string {

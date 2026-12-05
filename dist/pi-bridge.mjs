@@ -3913,50 +3913,50 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative3, options, skipNormalization) {
+    function resolveComponent(base, relative4, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse3(serialize(base, options), options);
-        relative3 = parse3(serialize(relative3, options), options);
+        relative4 = parse3(serialize(relative4, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative3.scheme) {
-        target.scheme = relative3.scheme;
-        target.userinfo = relative3.userinfo;
-        target.host = relative3.host;
-        target.port = relative3.port;
-        target.path = removeDotSegments(relative3.path || "");
-        target.query = relative3.query;
+      if (!options.tolerant && relative4.scheme) {
+        target.scheme = relative4.scheme;
+        target.userinfo = relative4.userinfo;
+        target.host = relative4.host;
+        target.port = relative4.port;
+        target.path = removeDotSegments(relative4.path || "");
+        target.query = relative4.query;
       } else {
-        if (relative3.userinfo !== void 0 || relative3.host !== void 0 || relative3.port !== void 0) {
-          target.userinfo = relative3.userinfo;
-          target.host = relative3.host;
-          target.port = relative3.port;
-          target.path = removeDotSegments(relative3.path || "");
-          target.query = relative3.query;
+        if (relative4.userinfo !== void 0 || relative4.host !== void 0 || relative4.port !== void 0) {
+          target.userinfo = relative4.userinfo;
+          target.host = relative4.host;
+          target.port = relative4.port;
+          target.path = removeDotSegments(relative4.path || "");
+          target.query = relative4.query;
         } else {
-          if (!relative3.path) {
+          if (!relative4.path) {
             target.path = base.path;
-            if (relative3.query !== void 0) {
-              target.query = relative3.query;
+            if (relative4.query !== void 0) {
+              target.query = relative4.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative3.path[0] === "/") {
-              target.path = removeDotSegments(relative3.path);
+            if (relative4.path[0] === "/") {
+              target.path = removeDotSegments(relative4.path);
             } else {
               const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
               if (baseHasAuthority && !base.path) {
-                target.path = "/" + relative3.path;
+                target.path = "/" + relative4.path;
               } else if (!base.path) {
-                target.path = relative3.path;
+                target.path = relative4.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative3.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative4.path;
               }
               target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
-            target.query = relative3.query;
+            target.query = relative4.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -3964,7 +3964,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative3.fragment;
+      target.fragment = relative4.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -4772,11 +4772,11 @@ var require_core = __commonJS({
     Ajv2.ValidationError = validation_error_1.default;
     Ajv2.MissingRefError = ref_error_1.default;
     exports.default = Ajv2;
-    function checkOptions(checkOpts, options, msg, log2 = "error") {
+    function checkOptions(checkOpts, options, msg, log = "error") {
       for (const key in checkOpts) {
         const opt = key;
         if (opt in options)
-          this.logger[log2](`${msg}: option ${key}. ${checkOpts[opt]}`);
+          this.logger[log](`${msg}: option ${key}. ${checkOpts[opt]}`);
       }
     }
     function getSchEnv(keyRef) {
@@ -7258,8 +7258,9 @@ var require_dist = __commonJS({
 });
 
 // src/bridge/index.ts
-import { appendFileSync, mkdirSync } from "node:fs";
-import { join as join8 } from "node:path";
+import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync3, unlinkSync as unlinkSync3 } from "node:fs";
+import { tmpdir as tmpdir3 } from "node:os";
+import { join as join12 } from "node:path";
 
 // node_modules/.pnpm/zod@4.6.7/node_modules/zod/v3/helpers/util.js
 var util;
@@ -11765,7 +11766,7 @@ function attachSchema(issues, start, inst) {
     (_a3 = issues[i]).schema ?? (_a3.schema = inst);
   }
 }
-function finalizeIssue(iss, ctx, config3) {
+function finalizeIssue(iss, ctx, config2) {
   var _a3;
   const traits = iss.inst?._zod?.traits;
   if (traits?.has("$ZodType")) {
@@ -11775,7 +11776,7 @@ function finalizeIssue(iss, ctx, config3) {
       iss.schema = iss.inst;
   }
   const schemaError = iss.schema !== iss.inst ? iss.schema?._zod.def?.error : void 0;
-  const message2 = iss.message ? iss.message : unwrapMessage(iss.inst?._zod.def?.error?.(iss)) ?? unwrapMessage(schemaError?.(iss)) ?? unwrapMessage(ctx?.error?.(iss)) ?? unwrapMessage(config3.customError?.(iss)) ?? unwrapMessage(config3.localeError?.(iss)) ?? "Invalid input";
+  const message2 = iss.message ? iss.message : unwrapMessage(iss.inst?._zod.def?.error?.(iss)) ?? unwrapMessage(schemaError?.(iss)) ?? unwrapMessage(ctx?.error?.(iss)) ?? unwrapMessage(config2.customError?.(iss)) ?? unwrapMessage(config2.localeError?.(iss)) ?? "Invalid input";
   const full = {};
   for (const k of Object.keys(iss)) {
     if (k === "inst" || k === "schema" || k === "continue" || k === "input" || k === "__proto__")
@@ -21038,11 +21039,11 @@ var Protocol = class {
    *
    * The Protocol object assumes ownership of the Transport, replacing any callbacks that have already been set, and expects that it is the only user of the Transport instance going forward.
    */
-  async connect(transport2) {
+  async connect(transport) {
     if (this._transport) {
       throw new Error("Already connected to a transport. Call close() before connecting to a new transport, or use a separate Protocol instance per connection.");
     }
-    this._transport = transport2;
+    this._transport = transport;
     const _onclose = this.transport?.onclose;
     this._transport.onclose = () => {
       _onclose?.();
@@ -22600,13 +22601,13 @@ var ExperimentalMcpServerTasks = class {
   constructor(_mcpServer) {
     this._mcpServer = _mcpServer;
   }
-  registerToolTask(name, config3, handler) {
-    const execution = { taskSupport: "required", ...config3.execution };
+  registerToolTask(name, config2, handler) {
+    const execution = { taskSupport: "required", ...config2.execution };
     if (execution.taskSupport === "forbidden") {
       throw new Error(`Cannot register task-based tool '${name}' with taskSupport 'forbidden'. Use registerTool() instead.`);
     }
     const mcpServerInternal = this._mcpServer;
-    return mcpServerInternal._createRegisteredTool(name, config3.title, config3.description, config3.inputSchema, config3.outputSchema, config3.annotations, execution, config3._meta, handler);
+    return mcpServerInternal._createRegisteredTool(name, config2.title, config2.description, config2.inputSchema, config2.outputSchema, config2.annotations, execution, config2._meta, handler);
   }
 };
 
@@ -22689,8 +22690,8 @@ var McpServer = class {
    *
    * The `server` object assumes ownership of the Transport, replacing any callbacks that have already been set, and expects that it is the only user of the Transport instance going forward.
    */
-  async connect(transport2) {
-    return await this.server.connect(transport2);
+  async connect(transport) {
+    return await this.server.connect(transport);
   }
   /**
    * Closes the connection.
@@ -23084,12 +23085,12 @@ var McpServer = class {
       return registeredResourceTemplate;
     }
   }
-  registerResource(name, uriOrTemplate, config3, readCallback) {
+  registerResource(name, uriOrTemplate, config2, readCallback) {
     if (typeof uriOrTemplate === "string") {
       if (this._registeredResources[uriOrTemplate]) {
         throw new Error(`Resource ${uriOrTemplate} is already registered`);
       }
-      const registeredResource = this._createRegisteredResource(name, config3.title, uriOrTemplate, config3, readCallback);
+      const registeredResource = this._createRegisteredResource(name, config2.title, uriOrTemplate, config2, readCallback);
       this.setResourceRequestHandlers();
       this.sendResourceListChanged();
       return registeredResource;
@@ -23097,7 +23098,7 @@ var McpServer = class {
       if (this._registeredResourceTemplates[name]) {
         throw new Error(`Resource template ${name} is already registered`);
       }
-      const registeredResourceTemplate = this._createRegisteredResourceTemplate(name, config3.title, uriOrTemplate, config3, readCallback);
+      const registeredResourceTemplate = this._createRegisteredResourceTemplate(name, config2.title, uriOrTemplate, config2, readCallback);
       this.setResourceRequestHandlers();
       this.sendResourceListChanged();
       return registeredResourceTemplate;
@@ -23295,11 +23296,11 @@ var McpServer = class {
   /**
    * Registers a tool with a config object and callback.
    */
-  registerTool(name, config3, cb) {
+  registerTool(name, config2, cb) {
     if (this._registeredTools[name]) {
       throw new Error(`Tool ${name} is already registered`);
     }
-    const { title, description, inputSchema, outputSchema, annotations, _meta } = config3;
+    const { title, description, inputSchema, outputSchema, annotations, _meta } = config2;
     return this._createRegisteredTool(name, title, description, inputSchema, outputSchema, annotations, { taskSupport: "forbidden" }, _meta, cb);
   }
   prompt(name, ...rest) {
@@ -23323,11 +23324,11 @@ var McpServer = class {
   /**
    * Registers a prompt with a config object and callback.
    */
-  registerPrompt(name, config3, cb) {
+  registerPrompt(name, config2, cb) {
     if (this._registeredPrompts[name]) {
       throw new Error(`Prompt ${name} is already registered`);
     }
-    const { title, description, argsSchema } = config3;
+    const { title, description, argsSchema } = config2;
     const registeredPrompt = this._createRegisteredPrompt(name, title, description, argsSchema, cb);
     this.setPromptRequestHandlers();
     this.sendPromptListChanged();
@@ -23558,10 +23559,292 @@ var StdioServerTransport = class {
   }
 };
 
-// src/bridge/cleanup.ts
+// src/bridge/client.ts
+import { spawn as spawn4 } from "node:child_process";
+import { existsSync as existsSync11, mkdirSync as mkdirSync2, openSync } from "node:fs";
+import { join as join11 } from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+
+// src/bridge/config.ts
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readdir, readFile, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+var DEFAULT_TOOLS = ["read", "grep", "find", "ls"];
+var REPORT_TOOL = "report_result";
+var POLICY_PREFIX = "Blocked by pi-delegate policy:";
+var DEFAULT_SCRUB_ENV = ["ANTHROPIC_*", "CLAUDECODE", "CLAUDE_CODE_*", "CLAUDE_PLUGIN_*"];
+var DEFAULT_WORKTREE_DEP_DIRS = ["node_modules", ".venv", "venv"];
+var MAX_ROUND_TIMEOUT_S = 24 * 3600;
+var MAX_TOTAL_TIMEOUT_S = 7 * 24 * 3600;
+function positiveInt(value, fallback) {
+  if (value === void 0 || value.trim() === "") return fallback;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+function list(value) {
+  if (value === void 0) return void 0;
+  const items = value.split(",").map((item) => item.trim()).filter(Boolean);
+  return items.length > 0 ? items : void 0;
+}
+function oneOf(value, allowed, fallback) {
+  return value !== void 0 && allowed.includes(value) ? value : fallback;
+}
+function flag(value, fallback) {
+  if (value === void 0 || value === "") return fallback;
+  return !["0", "false", "no", "off"].includes(value.toLowerCase());
+}
+function resolvePiBin(env) {
+  if (env.PI_DELEGATE_PI_BIN) return env.PI_DELEGATE_PI_BIN;
+  const managed = join(homedir(), ".pi", "agent", "bin", "pi");
+  if (existsSync(managed)) return managed;
+  return "pi";
+}
+function scrubEnvironment(env, patterns) {
+  const matchers = patterns.map(
+    (pattern) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`)
+  );
+  const result = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (!matchers.some((matcher) => matcher.test(key))) result[key] = value;
+  }
+  return result;
+}
+function socketPathFor(home) {
+  const preferred = join(home, "daemon.sock");
+  if (Buffer.byteLength(preferred) < 100) return preferred;
+  const hash = createHash("sha1").update(home).digest("hex").slice(0, 12);
+  return join(tmpdir(), `pi-delegate-${hash}.sock`);
+}
+function nonNegativeInt(value, fallback) {
+  if (value === void 0 || value.trim() === "") return fallback;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
+}
+function piExtensions(value) {
+  const trimmed = value?.trim() ?? "";
+  if (trimmed === "" || trimmed === "none") return { piExtensions: "none", piExtensionList: [] };
+  if (trimmed === "all") return { piExtensions: "all", piExtensionList: [] };
+  return { piExtensions: "list", piExtensionList: list(trimmed) ?? [] };
+}
+function findPluginRoot(env) {
+  let dir = dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 5; i++) {
+    if (existsSync(join(dir, ".claude-plugin", "plugin.json"))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return env.CLAUDE_PLUGIN_ROOT ?? fileURLToPath(new URL("..", import.meta.url));
+}
+function loadConfig(env = process.env) {
+  const home = resolve(env.PI_DELEGATE_HOME ?? join(homedir(), ".pi-delegate"));
+  const pluginRoot = findPluginRoot(env);
+  return {
+    piBin: resolvePiBin(env),
+    pluginRoot,
+    home,
+    jobsDir: join(home, "jobs"),
+    sessionsDir: join(home, "sessions"),
+    worktreesDir: join(home, "worktrees"),
+    extensionPath: env.PI_DELEGATE_EXTENSION ?? join(pluginRoot, "pi", "extensions", "claude-bridge.ts"),
+    builtinProfilesDir: join(pluginRoot, "profiles"),
+    userProfilesDir: join(home, "profiles"),
+    projectProfiles: flag(env.PI_DELEGATE_PROJECT_PROFILES, false),
+    maxConcurrent: positiveInt(env.PI_DELEGATE_MAX_JOBS, 4),
+    defaultTimeoutS: positiveInt(env.PI_DELEGATE_TIMEOUT_S, 1800),
+    defaultTools: list(env.PI_DELEGATE_DEFAULT_TOOLS) ?? [...DEFAULT_TOOLS],
+    defaultModel: env.PI_DELEGATE_DEFAULT_MODEL || void 0,
+    startupTimeoutMs: positiveInt(env.PI_DELEGATE_STARTUP_TIMEOUT_MS, 9e4),
+    stopGraceMs: positiveInt(env.PI_DELEGATE_STOP_GRACE_MS, 5e3),
+    scrubEnv: env.PI_DELEGATE_SCRUB_ENV !== void 0 ? list(env.PI_DELEGATE_SCRUB_ENV) ?? [] : DEFAULT_SCRUB_ENV,
+    writeIsolation: oneOf(env.PI_DELEGATE_WRITE_ISOLATION, ["prefer", "require", "off"], "prefer"),
+    worktreeDepDirs: env.PI_DELEGATE_WORKTREE_DEP_DIRS !== void 0 ? list(env.PI_DELEGATE_WORKTREE_DEP_DIRS) ?? [] : DEFAULT_WORKTREE_DEP_DIRS,
+    worktreeDeps: oneOf(env.PI_DELEGATE_WORKTREE_DEPS, ["clone", "link", "none"], "clone"),
+    uiMode: oneOf(env.PI_DELEGATE_UI_MODE, ["lead", "cancel"], "lead"),
+    uiTimeoutMs: positiveInt(env.PI_DELEGATE_UI_TIMEOUT_S, 600) * 1e3,
+    protectSecrets: flag(env.PI_DELEGATE_PROTECT_SECRETS, true),
+    ...piExtensions(env.PI_DELEGATE_PI_EXTENSIONS),
+    sandbox: oneOf(env.PI_DELEGATE_SANDBOX, ["auto", "off"], "auto"),
+    daemon: flag(env.PI_DELEGATE_DAEMON, true) ? "auto" : "off",
+    daemonIdleS: positiveInt(env.PI_DELEGATE_DAEMON_IDLE_S, 900),
+    socketPath: env.PI_DELEGATE_SOCKET_PATH ?? socketPathFor(home),
+    tokenPath: join(home, "daemon.token"),
+    threadsDir: join(home, "threads"),
+    teamsDir: join(home, "teams"),
+    checkpointMinutes: nonNegativeInt(env.PI_DELEGATE_CHECKPOINT_MIN, 10),
+    notify: flag(env.PI_DELEGATE_NOTIFY, true),
+    notifyAfterS: nonNegativeInt(env.PI_DELEGATE_NOTIFY_AFTER_S, 120),
+    keepAwake: flag(env.PI_DELEGATE_KEEP_AWAKE, true)
+  };
+}
+function configFingerprint(env = process.env) {
+  const relevant = Object.keys(env).filter((key) => key.startsWith("PI_DELEGATE_")).sort().map((key) => `${key}=${env[key]}`);
+  return createHash("sha1").update(relevant.join("\n")).digest("hex").slice(0, 16);
+}
+
+// src/bridge/daemon.ts
+import { randomBytes as randomBytes3 } from "node:crypto";
+import { appendFileSync, existsSync as existsSync10, mkdirSync, readFileSync, rmSync, unlinkSync as unlinkSync2, writeFileSync } from "node:fs";
+import { join as join10 } from "node:path";
+
+// src/bridge/manager.ts
+import { randomBytes } from "node:crypto";
+import { existsSync as existsSync4 } from "node:fs";
+import { readdir, readFile as readFile3, writeFile as writeFile3 } from "node:fs/promises";
+import { join as join5 } from "node:path";
+
+// src/bridge/autopilot.ts
+import { existsSync as existsSync2 } from "node:fs";
+import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { join as join2 } from "node:path";
+var MAX_STALLED_ROUNDS = 2;
+var MIN_ROUND_S = 120;
+var PROGRESS_IN_PROMPT = 8e3;
+function progressPath(config2, rootId) {
+  return join2(config2.threadsDir, rootId, "progress.md");
+}
+function bullets(items) {
+  return (items ?? []).map((item) => `- ${item}`);
+}
+async function appendProgress(config2, s) {
+  const rootId = s.spec.rootId ?? s.id;
+  const path = progressPath(config2, rootId);
+  await mkdir(join2(config2.threadsDir, rootId), { recursive: true });
+  const round = s.spec.autopilot ? `Round ${s.spec.autopilot.round}` : s.spec.parentId ? "Follow-up" : "Start";
+  const when = new Date(s.endedAt ?? Date.now()).toISOString().replace("T", " ").slice(0, 16);
+  const lines = [
+    `## ${round} \xB7 ${s.id} \xB7 ${s.state} \xB7 ${when} UTC \xB7 ${s.turns} turns \xB7 $${s.usage.costUsd.toFixed(3)}`,
+    ""
+  ];
+  if (!s.spec.parentId || !s.spec.autopilot) lines.push(`Task: ${s.spec.task.split("\n")[0]?.slice(0, 300) ?? ""}`, "");
+  if (s.report) {
+    lines.push(`Status: ${s.report.status}`, "", s.report.summary.trim(), "");
+    const changed = s.worktree?.changes?.files.map((file) => file.path) ?? s.report.changed_files;
+    if (changed?.length) lines.push(`Changed so far: ${changed.slice(0, 40).join(", ")}`, "");
+    if (s.report.findings?.length) {
+      lines.push(
+        "Findings:",
+        ...s.report.findings.slice(0, 20).map((f) => `- ${f.file ? `${f.file}${f.line ? `:${f.line}` : ""}: ` : ""}${f.message}`),
+        ""
+      );
+    }
+    if (s.report.next_steps?.length) lines.push("Next steps:", ...bullets(s.report.next_steps), "");
+    if (s.report.open_questions?.length) lines.push("Open questions:", ...bullets(s.report.open_questions), "");
+  } else {
+    if (s.stopReason) lines.push(`Stopped: ${s.stopReason}`, "");
+    if (s.error) lines.push(`Error: ${s.error.split("\n")[0]}`, "");
+    if (s.lastAssistantText) lines.push("Last message:", s.lastAssistantText.slice(0, 1500), "");
+  }
+  if (!existsSync2(path)) lines.unshift("# Progress log", "");
+  await appendFile(path, `${lines.join("\n")}
+`);
+  return path;
+}
+async function readProgress(config2, rootId, maxChars = PROGRESS_IN_PROMPT) {
+  try {
+    const text2 = await readFile(progressPath(config2, rootId), "utf8");
+    return text2.length > maxChars ? `\u2026(earlier rounds omitted)
+${text2.slice(-maxChars)}` : text2;
+  } catch {
+    return "";
+  }
+}
+function startAutopilot(options) {
+  if (!options.maxRounds || options.maxRounds < 2) return void 0;
+  const total = options.totalTimeoutS ?? options.roundTimeoutS * options.maxRounds;
+  return {
+    goal: options.task,
+    round: 1,
+    maxRounds: options.maxRounds,
+    deadline: Date.now() + total * 1e3,
+    roundTimeoutS: options.roundTimeoutS,
+    freshContext: options.freshContext ?? false,
+    spentUsd: 0,
+    spentTurns: 0,
+    stalledRounds: 0,
+    maxTurns: options.maxTurns,
+    maxCostUsd: options.maxCostUsd
+  };
+}
+function sameList(a, b) {
+  return JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+}
+function madeProgress(s, previous) {
+  if (!previous) return true;
+  if (s.worktree?.head && s.worktree.head !== previous.worktree?.head) return true;
+  if (s.filesWritten.length > 0) return true;
+  if (!s.report || !previous.report) return Boolean(s.report);
+  return !sameList(s.report.next_steps, previous.report.next_steps) || s.report.summary !== previous.report.summary;
+}
+async function decideNextRound(config2, s, previous) {
+  const ap = s.spec.autopilot;
+  if (!ap) return void 0;
+  const roundTimedOut = s.state === "timed_out" && s.stopReason?.startsWith("timed out") === true;
+  if (s.state === "aborted") return { end: `round ${ap.round} was aborted${s.stopReason ? ` (${s.stopReason})` : ""}` };
+  if (s.state === "failed") return { end: `round ${ap.round} failed${s.error ? `: ${s.error.split("\n")[0]}` : ""}` };
+  if (s.report?.status === "done") return { end: `done after ${ap.round} round${ap.round === 1 ? "" : "s"}` };
+  if (s.report?.status === "blocked") return { end: "pi reported the task as blocked; it needs the lead" };
+  if (ap.round >= ap.maxRounds) return { end: `reached the limit of ${ap.maxRounds} rounds` };
+  const remainingS = Math.floor((ap.deadline - Date.now()) / 1e3);
+  if (remainingS < MIN_ROUND_S) return { end: "reached the time limit" };
+  const spentUsd = ap.spentUsd + s.usage.costUsd;
+  const spentTurns = ap.spentTurns + s.turns;
+  if (ap.maxCostUsd !== void 0 && spentUsd >= ap.maxCostUsd)
+    return { end: `reached the cost limit ($${spentUsd.toFixed(2)})` };
+  if (ap.maxTurns !== void 0 && spentTurns >= ap.maxTurns) return { end: `reached the turn limit (${spentTurns})` };
+  const stalledRounds = madeProgress(s, previous) || roundTimedOut ? 0 : ap.stalledRounds + 1;
+  if (stalledRounds >= MAX_STALLED_ROUNDS) return { end: `no progress in the last ${stalledRounds} rounds` };
+  const rootId = s.spec.rootId ?? s.id;
+  const state = { ...ap, round: ap.round + 1, spentUsd, spentTurns, stalledRounds };
+  const progress = ap.freshContext ? await readProgress(config2, rootId) : "";
+  const next = {
+    ...s.spec,
+    task: continuePrompt(state, s, progressPath(config2, rootId), progress, roundTimedOut),
+    parentId: s.id,
+    rootId,
+    resumeSession: ap.freshContext ? void 0 : s.sessionFile,
+    forkSession: void 0,
+    model: s.spec.model ?? s.model,
+    timeoutS: Math.max(MIN_ROUND_S, Math.min(ap.roundTimeoutS, remainingS)),
+    maxTurns: ap.maxTurns !== void 0 ? ap.maxTurns - spentTurns : void 0,
+    maxCostUsd: ap.maxCostUsd !== void 0 ? ap.maxCostUsd - spentUsd : void 0,
+    autopilot: state
+  };
+  return { next };
+}
+function continuePrompt(state, s, path, progress, roundTimedOut) {
+  const lines = [`Autopilot round ${state.round} of at most ${state.maxRounds}.`];
+  if (roundTimedOut)
+    lines.push("The previous round ran out of time before you reported; check the current state first.");
+  if (state.freshContext) {
+    lines.push(
+      "You start with a fresh context. Everything known so far is in the progress log below; the files on disk (and git log) show the work done.",
+      "",
+      "Original task:",
+      state.goal,
+      "",
+      progress ? `Progress log (${path}):
+${progress}` : `There is no progress log yet (${path}).`
+    );
+  } else {
+    lines.push(`Continue the original task. The full progress log is at ${path}.`);
+    if (s.report?.next_steps?.length)
+      lines.push("", "Your next steps from the last report:", ...bullets(s.report.next_steps));
+  }
+  lines.push(
+    "",
+    `Work through the next steps now. Stop at a good checkpoint (a finished step) before your context or time runs low, then call ${REPORT_TOOL}: status "done" only when the whole original task is complete, otherwise "partial" with precise next_steps for the next round.`
+  );
+  return lines.join("\n");
+}
+
+// src/bridge/job.ts
+import { createWriteStream } from "node:fs";
+import { mkdir as mkdir3, writeFile as writeFile2 } from "node:fs/promises";
+import { tmpdir as tmpdir2 } from "node:os";
+import { delimiter, dirname as dirname3, join as join4, resolve as resolve2 } from "node:path";
 
 // src/bridge/git.ts
 import { spawn } from "node:child_process";
@@ -23618,508 +23901,6 @@ async function gitText(cwd, args) {
   return (await git(cwd, args)).stdout.trim();
 }
 
-// src/bridge/types.ts
-var THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-var ISOLATION_MODES = ["none", "worktree"];
-function canWrite(tools) {
-  return tools.includes("edit") || tools.includes("write");
-}
-var TERMINAL_STATES = /* @__PURE__ */ new Set(["succeeded", "failed", "aborted", "timed_out"]);
-
-// src/bridge/cleanup.ts
-async function readJson(path) {
-  try {
-    return JSON.parse(await readFile(path, "utf8"));
-  } catch {
-    return void 0;
-  }
-}
-async function sizeOf(path) {
-  try {
-    const info = await stat(path);
-    if (!info.isDirectory()) return info.size;
-    let total = 0;
-    for (const entry of await readdir(path)) total += await sizeOf(join(path, entry));
-    return total;
-  } catch {
-    return 0;
-  }
-}
-async function listJson(dir) {
-  return existsSync(dir) ? (await readdir(dir)).filter((name) => name.endsWith(".json")) : [];
-}
-async function cleanup(config3, options) {
-  const cutoff = Date.now() - options.olderThanDays * 24 * 3600 * 1e3;
-  const report = {
-    dryRun: options.dryRun,
-    jobs: [],
-    sessions: 0,
-    worktreeRecords: [],
-    branches: [],
-    hookState: 0,
-    bytes: 0,
-    kept: []
-  };
-  const remove = async (path) => {
-    report.bytes += await sizeOf(path);
-    if (!options.dryRun) await rm(path, { recursive: true, force: true });
-  };
-  const activeRoots = /* @__PURE__ */ new Set();
-  for (const file of await listJson(config3.worktreesDir)) {
-    const record2 = await readJson(join(config3.worktreesDir, file));
-    if (!record2) continue;
-    const old = record2.updatedAt < cutoff;
-    if (record2.status === "active") {
-      activeRoots.add(record2.rootId);
-      if (old)
-        report.kept.push(
-          `active worktree ${record2.branch} (unchanged for ${options.olderThanDays}+ days; pi_merge to finish it)`
-        );
-      continue;
-    }
-    if (!old) continue;
-    if (record2.status === "kept") {
-      if (!options.deleteKeptBranches) {
-        report.kept.push(`branch ${record2.branch} in ${record2.repoRoot} (kept; pass delete_kept_branches to remove)`);
-        continue;
-      }
-      if (!options.dryRun && existsSync(record2.repoRoot)) {
-        await git(record2.repoRoot, ["branch", "-D", record2.branch], { allowFail: true });
-      }
-      report.branches.push(record2.branch);
-    }
-    await remove(join(config3.worktreesDir, file));
-    report.worktreeRecords.push(record2.rootId);
-  }
-  const jobIds = existsSync(config3.jobsDir) ? (await readdir(config3.jobsDir)).filter((id) => /^pi-[a-z0-9]{6,}$/.test(id)) : [];
-  const keptSessions = /* @__PURE__ */ new Set();
-  const doomedSessions = /* @__PURE__ */ new Set();
-  for (const id of jobIds) {
-    const record2 = await readJson(join(config3.jobsDir, id, "job.json"));
-    const finishedAt = record2?.endedAt ?? record2?.createdAt ?? 0;
-    const removable = record2 !== void 0 && !options.liveJobs.has(id) && TERMINAL_STATES.has(record2.state) && finishedAt < cutoff && !activeRoots.has(record2.spec.rootId ?? id);
-    const session = record2?.sessionFile;
-    if (!removable) {
-      if (session) keptSessions.add(session);
-      continue;
-    }
-    if (session?.startsWith(config3.sessionsDir)) doomedSessions.add(session);
-    await remove(join(config3.jobsDir, id));
-    report.jobs.push(id);
-  }
-  for (const session of doomedSessions) {
-    if (keptSessions.has(session) || !existsSync(session)) continue;
-    await remove(session);
-    report.sessions += 1;
-  }
-  const hookDir = join(config3.home, "hook-state");
-  for (const file of await listJson(hookDir)) {
-    const path = join(hookDir, file);
-    if ((await stat(path)).mtimeMs < cutoff) {
-      await remove(path);
-      report.hookState += 1;
-    }
-  }
-  return report;
-}
-
-// src/bridge/config.ts
-import { existsSync as existsSync2 } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join as join2, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-var DEFAULT_TOOLS = ["read", "grep", "find", "ls"];
-var REPORT_TOOL = "report_result";
-var POLICY_PREFIX = "Blocked by pi-delegate policy:";
-var DEFAULT_SCRUB_ENV = ["ANTHROPIC_*", "CLAUDECODE", "CLAUDE_CODE_*", "CLAUDE_PLUGIN_*"];
-var DEFAULT_WORKTREE_DEP_DIRS = ["node_modules", ".venv", "venv"];
-function positiveInt(value, fallback) {
-  if (value === void 0 || value.trim() === "") return fallback;
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
-}
-function list(value) {
-  if (value === void 0) return void 0;
-  const items = value.split(",").map((item) => item.trim()).filter(Boolean);
-  return items.length > 0 ? items : void 0;
-}
-function oneOf(value, allowed, fallback) {
-  return value !== void 0 && allowed.includes(value) ? value : fallback;
-}
-function flag(value, fallback) {
-  if (value === void 0 || value === "") return fallback;
-  return !["0", "false", "no", "off"].includes(value.toLowerCase());
-}
-function resolvePiBin(env) {
-  if (env.PI_DELEGATE_PI_BIN) return env.PI_DELEGATE_PI_BIN;
-  const managed = join2(homedir(), ".pi", "agent", "bin", "pi");
-  if (existsSync2(managed)) return managed;
-  return "pi";
-}
-function scrubEnvironment(env, patterns) {
-  const matchers = patterns.map(
-    (pattern) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`)
-  );
-  const result = {};
-  for (const [key, value] of Object.entries(env)) {
-    if (!matchers.some((matcher) => matcher.test(key))) result[key] = value;
-  }
-  return result;
-}
-function piExtensions(value) {
-  const trimmed = value?.trim() ?? "";
-  if (trimmed === "" || trimmed === "none") return { piExtensions: "none", piExtensionList: [] };
-  if (trimmed === "all") return { piExtensions: "all", piExtensionList: [] };
-  return { piExtensions: "list", piExtensionList: list(trimmed) ?? [] };
-}
-function findPluginRoot(env) {
-  let dir = dirname(fileURLToPath(import.meta.url));
-  for (let i = 0; i < 5; i++) {
-    if (existsSync2(join2(dir, ".claude-plugin", "plugin.json"))) return dir;
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return env.CLAUDE_PLUGIN_ROOT ?? fileURLToPath(new URL("..", import.meta.url));
-}
-function loadConfig(env = process.env) {
-  const home = resolve(env.PI_DELEGATE_HOME ?? join2(homedir(), ".pi-delegate"));
-  const pluginRoot = findPluginRoot(env);
-  return {
-    piBin: resolvePiBin(env),
-    pluginRoot,
-    home,
-    jobsDir: join2(home, "jobs"),
-    sessionsDir: join2(home, "sessions"),
-    worktreesDir: join2(home, "worktrees"),
-    extensionPath: env.PI_DELEGATE_EXTENSION ?? join2(pluginRoot, "pi", "extensions", "claude-bridge.ts"),
-    builtinProfilesDir: join2(pluginRoot, "profiles"),
-    userProfilesDir: join2(home, "profiles"),
-    projectProfiles: flag(env.PI_DELEGATE_PROJECT_PROFILES, false),
-    maxConcurrent: positiveInt(env.PI_DELEGATE_MAX_JOBS, 4),
-    defaultTimeoutS: positiveInt(env.PI_DELEGATE_TIMEOUT_S, 1800),
-    defaultTools: list(env.PI_DELEGATE_DEFAULT_TOOLS) ?? [...DEFAULT_TOOLS],
-    defaultModel: env.PI_DELEGATE_DEFAULT_MODEL || void 0,
-    startupTimeoutMs: positiveInt(env.PI_DELEGATE_STARTUP_TIMEOUT_MS, 9e4),
-    stopGraceMs: positiveInt(env.PI_DELEGATE_STOP_GRACE_MS, 5e3),
-    scrubEnv: env.PI_DELEGATE_SCRUB_ENV !== void 0 ? list(env.PI_DELEGATE_SCRUB_ENV) ?? [] : DEFAULT_SCRUB_ENV,
-    writeIsolation: oneOf(env.PI_DELEGATE_WRITE_ISOLATION, ["prefer", "require", "off"], "prefer"),
-    worktreeDepDirs: env.PI_DELEGATE_WORKTREE_DEP_DIRS !== void 0 ? list(env.PI_DELEGATE_WORKTREE_DEP_DIRS) ?? [] : DEFAULT_WORKTREE_DEP_DIRS,
-    worktreeDeps: oneOf(env.PI_DELEGATE_WORKTREE_DEPS, ["clone", "link", "none"], "clone"),
-    uiMode: oneOf(env.PI_DELEGATE_UI_MODE, ["lead", "cancel"], "lead"),
-    uiTimeoutMs: positiveInt(env.PI_DELEGATE_UI_TIMEOUT_S, 600) * 1e3,
-    protectSecrets: flag(env.PI_DELEGATE_PROTECT_SECRETS, true),
-    ...piExtensions(env.PI_DELEGATE_PI_EXTENSIONS),
-    sandbox: oneOf(env.PI_DELEGATE_SANDBOX, ["auto", "off"], "auto")
-  };
-}
-
-// src/bridge/format.ts
-import { realpathSync } from "node:fs";
-import { homedir as homedir2 } from "node:os";
-import { isAbsolute, relative } from "node:path";
-var HOME = homedir2();
-var MAX_LISTED_FILES = 60;
-function tildify(path) {
-  return path.startsWith(`${HOME}/`) ? `~${path.slice(HOME.length)}` : path;
-}
-function displayPath(file, roots) {
-  const candidates = [];
-  for (const root of roots) {
-    candidates.push(root);
-    try {
-      candidates.push(realpathSync(root));
-    } catch {
-    }
-  }
-  for (const root of candidates) {
-    const rel = relative(root, file);
-    if (rel && !rel.startsWith("..") && !isAbsolute(rel)) return rel;
-  }
-  return tildify(file);
-}
-function formatDuration(ms) {
-  const total = Math.max(0, Math.round(ms / 1e3));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor(total % 3600 / 60);
-  const s = total % 60;
-  if (h > 0) return `${h}h${String(m).padStart(2, "0")}m`;
-  if (m > 0) return `${m}m${String(s).padStart(2, "0")}s`;
-  return `${s}s`;
-}
-function truncate(text2, max, hint) {
-  if (text2.length <= max) return text2;
-  return `${text2.slice(0, max)}
-\u2026 [${text2.length - max} more characters; ${hint}]`;
-}
-function firstLine(text2, max = 100) {
-  const line = text2.trim().split("\n")[0] ?? "";
-  return line.length > max ? `${line.slice(0, max - 1)}\u2026` : line;
-}
-function elapsed(s) {
-  return (s.endedAt ?? Date.now()) - (s.startedAt ?? s.createdAt);
-}
-function headerLine(s) {
-  const id = s.spec.profile ? `${s.id} [${s.spec.profile}]` : s.id;
-  const parts = [id, s.state.replace("_", " ")];
-  if ((s.pendingInput?.length ?? 0) > 0) parts.push("\u23F8 needs your answer");
-  if (s.startedAt) parts.push(formatDuration(elapsed(s)));
-  if (s.turns) parts.push(`${s.turns} turn${s.turns === 1 ? "" : "s"}`);
-  if (s.toolCalls) parts.push(`${s.toolCalls} tool call${s.toolCalls === 1 ? "" : "s"}`);
-  if (s.usage.costUsd > 0) parts.push(`$${s.usage.costUsd.toFixed(s.usage.costUsd < 1 ? 3 : 2)}`);
-  if (s.model ?? s.spec.model) parts.push(String(s.model ?? s.spec.model));
-  return parts.join(" \xB7 ");
-}
-function activityLine(item) {
-  const mark = item.kind === "warning" ? "\u26A0" : item.kind === "notice" ? "\u2022" : item.ok === false ? "\u2717" : "\u2713";
-  const time3 = item.durationMs !== void 0 && item.durationMs >= 1e3 ? ` (${formatDuration(item.durationMs)})` : "";
-  return `  ${mark} ${item.text}${time3}`;
-}
-function contextLines(s) {
-  const lines = [`task: ${firstLine(s.spec.task)}`];
-  if (s.spec.parentId) lines.push(`follow-up of ${s.spec.parentId} (conversation ${s.spec.rootId ?? s.spec.parentId})`);
-  return lines;
-}
-function formatStarted(s, queuePosition) {
-  const lines = [headerLine(s), ...contextLines(s)];
-  const isolation = s.spec.isolation === "worktree" ? `worktree (branch pi-delegate/${s.spec.rootId ?? s.id})` : "none";
-  lines.push(
-    `cwd: ${tildify(s.spec.cwd)} \xB7 tools: ${s.spec.tools.join(",")} \xB7 isolation: ${isolation} \xB7 timeout: ${formatDuration(s.spec.timeoutS * 1e3)}`
-  );
-  if (queuePosition !== void 0)
-    lines.push(`queued at position ${queuePosition}; it starts when a running job finishes.`);
-  lines.push("", `Call pi_wait with job_id "${s.id}" to wait for the result, or pi_abort to stop it.`);
-  return lines.join("\n");
-}
-function formatPendingInput(jobId, inputs) {
-  if (inputs.length === 0) return [];
-  const lines = ["", `\u23F8 pi is waiting for your answer (${inputs.length}):`];
-  for (const input of inputs) {
-    const left = Math.max(0, Math.round((input.expiresAt - Date.now()) / 1e3));
-    lines.push(
-      `- request_id "${input.id}" (${input.method}, cancelled automatically in ${formatDuration(left * 1e3)}): ${input.title}`
-    );
-    if (input.message) lines.push(`  ${input.message.replace(/\n/g, "\n  ")}`);
-    if (input.options?.length)
-      lines.push(`  options: ${input.options.map((option) => JSON.stringify(option)).join(", ")}`);
-  }
-  const first = inputs[0];
-  const how = first?.method === "confirm" ? `confirmed: true or false` : first?.method === "select" ? "value: one of the options" : "value: your text";
-  lines.push(`Answer with pi_respond (job_id "${jobId}", request_id, ${how}; or cancel: true).`);
-  return lines;
-}
-function formatProgress(s, queuePosition) {
-  const lines = [headerLine(s), ...contextLines(s)];
-  if (queuePosition !== void 0) lines.push(`queued at position ${queuePosition}`);
-  if (s.worktree) lines.push(`worktree: ${tildify(s.worktree.path)} (${s.worktree.branch})`);
-  if (s.activity) lines.push(`now: ${s.activity}`);
-  const recent = s.recent.slice(-8);
-  if (recent.length > 0) lines.push("recent:", ...recent.map(activityLine));
-  lines.push(...formatPendingInput(s.id, s.pendingInput ?? []));
-  if ((s.pendingInput?.length ?? 0) === 0) {
-    lines.push(
-      "",
-      `Still running. Call pi_wait again with job_id "${s.id}" to keep waiting, pi_steer to redirect it, or pi_abort to stop it.`
-    );
-  }
-  return lines.join("\n");
-}
-function list2(title, items) {
-  if (!items || items.length === 0) return [];
-  return ["", `## ${title}`, ...items.map((item) => `- ${item}`)];
-}
-function reportSection(report, detail, recordPath) {
-  const lines = [];
-  const confidence = report.confidence ? ` \xB7 confidence: ${report.confidence}` : "";
-  lines.push(`report: ${report.status}${confidence}`, "", "## Summary", report.summary.trim());
-  if (report.details?.trim()) {
-    const max = detail === "full" ? 4e4 : 6e3;
-    lines.push(
-      "",
-      "## Details",
-      truncate(report.details.trim(), max, `pi_result detail="full" or ${tildify(recordPath)}`)
-    );
-  }
-  if (report.findings?.length) {
-    lines.push("", `## Findings (${report.findings.length})`);
-    for (const finding of report.findings) {
-      const where = finding.file ? `${finding.file}${finding.line ? `:${finding.line}` : ""} \u2014 ` : "";
-      lines.push(`- ${finding.severity ? `[${finding.severity}] ` : ""}${where}${finding.message}`);
-    }
-  }
-  lines.push(...list2("Changed files (reported by pi)", report.changed_files));
-  if (report.tests) {
-    const state = !report.tests.ran ? "not run" : report.tests.passed === false ? "FAILED" : report.tests.passed ? "passed" : "ran";
-    lines.push("", "## Tests", `${state}${report.tests.summary ? ` \u2014 ${report.tests.summary}` : ""}`);
-  }
-  lines.push(...list2("Commands run", report.commands_run));
-  lines.push(...list2("Open questions", report.open_questions));
-  lines.push(...list2("Next steps", report.next_steps));
-  return lines;
-}
-function worktreeSection(w) {
-  const lines = ["", `## Worktree: ${w.branch} (${w.status})`];
-  const changes = w.changes;
-  if (w.status === "active") {
-    if (!changes || changes.files.length === 0) {
-      lines.push("No changes yet.", `Discard with pi_merge action "discard".`);
-      return lines;
-    }
-    lines.push(
-      `${changes.files.length} file${changes.files.length === 1 ? "" : "s"} changed, +${changes.insertions} \u2212${changes.deletions} (since ${w.base.slice(0, 10)}):`,
-      ...changes.files.slice(0, MAX_LISTED_FILES).map((file) => `- ${file.status} ${file.path}`)
-    );
-    if (changes.files.length > MAX_LISTED_FILES) lines.push(`- \u2026 ${changes.files.length - MAX_LISTED_FILES} more`);
-    lines.push(
-      "",
-      `Review: git -C ${tildify(w.repoRoot)} diff ${w.base.slice(0, 10)} ${w.branch}`,
-      `Files: ${tildify(w.path)}`,
-      'Then pi_merge with action "apply" (patch your working tree), "keep_branch", or "discard". Use pi_follow_up to ask pi for changes first.'
-    );
-  } else if (changes) {
-    lines.push(`${changes.files.length} files, +${changes.insertions} \u2212${changes.deletions}.`);
-  }
-  if (w.deps.mode === "link" && w.deps.dirs.length > 0) {
-    lines.push(
-      `\u26A0 ${w.deps.dirs.join(", ")} ${w.deps.dirs.length === 1 ? "is" : "are"} symlinked: changes there affect your repository.`
-    );
-  }
-  if (w.snapshot.trackedChanges || w.snapshot.untrackedFiles > 0) {
-    lines.push(
-      `Started from HEAD ${w.origin.slice(0, 10)} plus your uncommitted changes${w.snapshot.untrackedFiles ? ` and ${w.snapshot.untrackedFiles} untracked files` : ""}; they are not part of the diff.`
-    );
-  }
-  return lines;
-}
-function formatResult(s, detail = "summary") {
-  const lines = [headerLine(s), ...contextLines(s)];
-  if (s.stopReason) lines.push(`stopped: ${s.stopReason}`);
-  if (s.error) lines.push(`error: ${truncate(s.error, detail === "full" ? 8e3 : 1500, "see stderr.log")}`);
-  if (s.report) {
-    lines.push(...reportSection(s.report, detail, s.paths.record));
-  } else if (s.lastAssistantText) {
-    lines.push(
-      "",
-      `\u26A0 pi did not call ${REPORT_TOOL}. Its last message:`,
-      "",
-      truncate(s.lastAssistantText, detail === "full" ? 4e4 : 6e3, `pi_result detail="full"`)
-    );
-  } else if (s.state === "succeeded") {
-    lines.push("", "pi produced no report and no text.");
-  }
-  if (s.worktree) {
-    lines.push(...worktreeSection(s.worktree));
-  } else if (s.filesWritten.length > 0) {
-    const claimed = s.report?.changed_files ?? [];
-    const shown = s.filesWritten.map((file) => displayPath(file, [s.spec.cwd]));
-    const unreported = shown.filter(
-      (file) => !claimed.some((path) => file === path || file.endsWith(`/${path}`) || path.endsWith(`/${file}`))
-    );
-    lines.push(
-      "",
-      `## Files pi wrote or edited (observed)${s.report && unreported.length ? ` \u2014 not in its report: ${unreported.join(", ")}` : ""}`,
-      ...shown.map((file) => `- ${file}`)
-    );
-  }
-  if (detail === "summary" && !s.report && s.state !== "succeeded" && s.recent.length > 0) {
-    lines.push("", "## Last activity", ...s.recent.slice(-8).map(activityLine));
-  }
-  if (s.warnings.length > 0) lines.push(...list2("Warnings", s.warnings));
-  if (detail === "full") {
-    if (s.report && s.lastAssistantText) {
-      lines.push("", "## Last assistant message", truncate(s.lastAssistantText, 1e4, "see the session file"));
-    }
-    if (s.recent.length > 0) lines.push("", "## Activity (most recent last)", ...s.recent.map(activityLine));
-    if (s.stderrTail)
-      lines.push("", "## pi stderr (tail)", "```", truncate(s.stderrTail, 4e3, "see stderr.log"), "```");
-    const u = s.usage;
-    lines.push(
-      "",
-      "## Usage",
-      `input ${u.input} \xB7 output ${u.output} \xB7 cache read ${u.cacheRead} \xB7 cache write ${u.cacheWrite} tokens \xB7 $${u.costUsd.toFixed(4)}`
-    );
-  }
-  lines.push("", "---");
-  if (s.sessionFile) lines.push(`session: ${tildify(s.sessionFile)} (continue with pi_follow_up)`);
-  lines.push(`job dir: ${tildify(s.paths.dir)} (job.json, events.jsonl, stderr.log)`);
-  return lines.join("\n");
-}
-function formatJobList(jobs) {
-  if (jobs.length === 0) return "No pi jobs.";
-  return jobs.map((s) => {
-    const outcome = s.report ? ` \xB7 report: ${s.report.status}` : s.error ? ` \xB7 ${firstLine(s.error, 60)}` : "";
-    const extra = [];
-    if (s.spec.parentId) extra.push(`follow-up of ${s.spec.parentId}`);
-    if (s.worktree)
-      extra.push(
-        `worktree ${s.worktree.status}${s.worktree.changes ? `, ${s.worktree.changes.files.length} files` : ""}`
-      );
-    return `${headerLine(s)}${outcome}
-  ${firstLine(s.spec.name ?? s.spec.task)}${extra.length ? ` (${extra.join("; ")})` : ""}`;
-  }).join("\n");
-}
-function formatProfiles(profiles, errors) {
-  const lines = [];
-  if (profiles.length === 0) lines.push("No profiles.");
-  for (const profile of profiles) {
-    const settings = [
-      profile.model ? `model ${profile.model}` : "default model",
-      profile.thinking ? `thinking ${profile.thinking}` : void 0,
-      `tools ${(profile.tools ?? ["(default)"]).join(",")}`,
-      profile.extensions ? `extensions ${profile.extensions.join(",")}` : void 0,
-      profile.isolation ? `isolation ${profile.isolation}` : void 0,
-      profile.timeoutS ? `timeout ${formatDuration(profile.timeoutS * 1e3)}` : void 0,
-      profile.maxTurns ? `max ${profile.maxTurns} turns` : void 0,
-      profile.maxCostUsd ? `max $${profile.maxCostUsd}` : void 0
-    ].filter(Boolean);
-    lines.push(
-      `${profile.name} (${profile.source}) \u2014 ${profile.description || "no description"}`,
-      `  ${settings.join(" \xB7 ")}`
-    );
-  }
-  if (errors.length > 0) lines.push("", "Profiles that failed to load:", ...errors.map((error2) => `- ${error2}`));
-  return lines.join("\n");
-}
-function formatMerge(outcome) {
-  const lines = [`${outcome.record.id}: ${outcome.action.replace("_", " ")}`, outcome.message];
-  const apply = outcome.apply;
-  if (apply && apply.files.length > 0 && apply.outcome !== "failed") {
-    lines.push("", "Files:", ...apply.files.slice(0, MAX_LISTED_FILES).map((file) => `- ${file.status} ${file.path}`));
-  }
-  if (apply?.conflicts.length) lines.push("", "Conflicts:", ...apply.conflicts.map((file) => `- ${file}`));
-  if (apply?.outcome === "applied")
-    lines.push("", "Review the changes (git diff) and run the tests before relying on them.");
-  return lines.join("\n");
-}
-function bytes(count) {
-  if (count < 1024) return `${count} B`;
-  if (count < 1024 * 1024) return `${(count / 1024).toFixed(1)} KB`;
-  return `${(count / 1024 / 1024).toFixed(1)} MB`;
-}
-function formatCleanup(report, olderThanDays) {
-  const verb = report.dryRun ? "Would remove" : "Removed";
-  const lines = [
-    `${verb} (finished more than ${olderThanDays} days ago): ${report.jobs.length} jobs, ${report.sessions} pi sessions, ${report.worktreeRecords.length} worktree records, ${report.branches.length} kept branches, ${report.hookState} hook state files \u2014 ${bytes(report.bytes)}.`
-  ];
-  if (report.jobs.length > 0) lines.push(`jobs: ${report.jobs.join(", ")}`);
-  if (report.branches.length > 0) lines.push(`branches: ${report.branches.join(", ")}`);
-  if (report.kept.length > 0) lines.push("", "Left alone:", ...report.kept.map((item) => `- ${item}`));
-  if (report.dryRun) lines.push("", "This was a dry run. Call pi_cleanup with dry_run: false to delete.");
-  return lines.join("\n");
-}
-
-// src/bridge/manager.ts
-import { randomBytes } from "node:crypto";
-import { existsSync as existsSync4 } from "node:fs";
-import { readdir as readdir2, readFile as readFile3 } from "node:fs/promises";
-import { join as join5 } from "node:path";
-
-// src/bridge/job.ts
-import { createWriteStream } from "node:fs";
-import { mkdir as mkdir2, writeFile as writeFile2 } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { delimiter, dirname as dirname3, join as join4, resolve as resolve2 } from "node:path";
-
 // src/bridge/prompt.ts
 function buildSystemAppend(spec, context) {
   const lines = [
@@ -24144,9 +23925,30 @@ function buildSystemAppend(spec, context) {
       `- You work in an isolated git worktree on branch ${context.worktree.branch}. Your changes are committed for you when you finish and the lead reviews and merges them. Do not commit, switch branches, or rewrite history yourself.`
     );
   }
-  if (spec.parentId) {
+  if (spec.parentId && !spec.autopilot && !spec.team) {
     lines.push(
       `- This is a follow-up in an existing session. The new message is the lead's next instruction; call ${REPORT_TOOL} again when you finish it.`
+    );
+  }
+  if (spec.autopilot) {
+    lines.push(
+      `- Autopilot: this task may take many rounds (at most ${spec.autopilot.maxRounds}). Work in solid increments. End each round by calling ${REPORT_TOOL}: "partial" with precise next_steps while work remains, "done" only when the whole task is complete, "blocked" if you cannot continue without the lead. The next round starts automatically.`
+    );
+  }
+  if (context.progressPath) {
+    lines.push(
+      `- The progress log of this task is at ${context.progressPath}; it is written from your reports. Read it when you need the history.`
+    );
+  }
+  if (spec.team) {
+    lines.push(
+      "",
+      "# Team mode",
+      "",
+      `You are "${spec.team.member}", a member of a team of agents working on a shared goal. The lead agent coordinates; teammates work in parallel in their own worktrees, and finished tasks are merged into the team branch.`,
+      '- Each round you get one task from the shared task board. Do that task, then call report_result: "done" when it is complete, "partial" with next_steps if more work on it remains, "blocked" if you need something you cannot get.',
+      "- team_board shows the goal, the tasks, who works on what, and recent messages. Use team_add_task for follow-up work you discover (do not expand your own task), team_note to leave information on a task, and team_send to message the lead or a teammate.",
+      "- Keep messages short and actionable. Do not wait for replies; continue with what you can do."
     );
   }
   if (spec.systemPrompt?.trim()) {
@@ -24353,12 +24155,20 @@ ${tail}` : ""}`);
   }
 };
 
+// src/bridge/types.ts
+var THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+var ISOLATION_MODES = ["none", "worktree"];
+function canWrite(tools) {
+  return tools.includes("edit") || tools.includes("write");
+}
+var TERMINAL_STATES = /* @__PURE__ */ new Set(["succeeded", "failed", "aborted", "timed_out"]);
+
 // src/bridge/worktree.ts
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync as existsSync3, lstatSync, realpathSync as realpathSync2 } from "node:fs";
-import { cp, mkdir, readFile as readFile2, rm as rm2, rmdir, stat as stat2, symlink, writeFile } from "node:fs/promises";
-import { basename, dirname as dirname2, join as join3, relative as relative2 } from "node:path";
+import { createHash as createHash2 } from "node:crypto";
+import { existsSync as existsSync3, lstatSync, realpathSync } from "node:fs";
+import { cp, mkdir as mkdir2, readFile as readFile2, rm, rmdir, stat, symlink, writeFile } from "node:fs/promises";
+import { basename, dirname as dirname2, join as join3, relative } from "node:path";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
 var MAX_UNTRACKED_FILE = 5 * 1024 * 1024;
@@ -24367,7 +24177,7 @@ var LOCK_STALE_MS = 5 * 60 * 1e3;
 var LOCK_WAIT_MS = 120 * 1e3;
 function real(path) {
   try {
-    return realpathSync2(path);
+    return realpathSync(path);
   } catch {
     return path;
   }
@@ -24396,9 +24206,9 @@ var Worktrees = class {
   config;
   log;
   locks = /* @__PURE__ */ new Map();
-  constructor(config3, log2) {
-    this.config = config3;
-    this.log = log2;
+  constructor(config2, log) {
+    this.config = config2;
+    this.log = log;
   }
   recordPath(rootId) {
     return join3(this.config.worktreesDir, `${rootId}.json`);
@@ -24412,30 +24222,44 @@ var Worktrees = class {
   }
   async save(record2) {
     record2.updatedAt = Date.now();
-    await mkdir(this.config.worktreesDir, { recursive: true });
+    await mkdir2(this.config.worktreesDir, { recursive: true });
     await writeFile(this.recordPath(record2.rootId), `${JSON.stringify(record2, null, 2)}
 `);
+  }
+  /**
+   * Add a worktree on a new branch: from `from` (default HEAD), optionally
+   * with a snapshot commit of the repository's uncommitted and untracked
+   * changes, with submodules and dependency directories. Call inside withRepoLock.
+   */
+  async prepare(options) {
+    const { top, path, branch, subdir } = options;
+    const origin = options.from ?? (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).stdout.trim();
+    if (!origin) throw new Error(`the repository at ${top} has no commits yet; worktree isolation needs one`);
+    await mkdir2(dirname2(path), { recursive: true });
+    await git(top, ["worktree", "add", "--quiet", "-b", branch, path, origin]);
+    const snapshot = { trackedChanges: false, untrackedFiles: 0, skipped: [] };
+    if (options.includeUncommitted) await this.copyUncommitted(top, path, snapshot);
+    if (snapshot.trackedChanges || snapshot.untrackedFiles > 0) {
+      await git(path, ["add", "-A"]);
+      await git(path, ["commit", "--quiet", "--no-verify", "-m", "pi-delegate: snapshot of uncommitted changes"]);
+    }
+    const base = await gitText(path, ["rev-parse", "HEAD"]);
+    await this.initSubmodules(path, snapshot);
+    const deps = await this.provideDependencies(top, path, subdir);
+    return { origin, base, snapshot, deps };
+  }
+  /** Run `task` while holding the repository's lock (in this process and across bridge processes). */
+  withRepoLock(repoRoot, task) {
+    return this.withLock(repoRoot, task);
   }
   async create(rootId, cwd, includeUncommitted) {
     const top = await repoRootOf(cwd);
     if (!top) throw new Error(`isolation "worktree" needs cwd inside a git repository: ${cwd}`);
     return this.withLock(top, async () => {
-      const origin = (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).stdout.trim();
-      if (!origin) throw new Error(`the repository at ${top} has no commits yet; worktree isolation needs one`);
-      const subdir = relative2(real(top), real(cwd));
+      const subdir = relative(real(top), real(cwd));
       const path = join3(this.config.worktreesDir, `${basename(top)}-${rootId}`);
       const branch = `pi-delegate/${rootId}`;
-      await mkdir(this.config.worktreesDir, { recursive: true });
-      await git(top, ["worktree", "add", "--quiet", "-b", branch, path, origin]);
-      const snapshot = { trackedChanges: false, untrackedFiles: 0, skipped: [] };
-      if (includeUncommitted) await this.copyUncommitted(top, path, snapshot);
-      if (snapshot.trackedChanges || snapshot.untrackedFiles > 0) {
-        await git(path, ["add", "-A"]);
-        await git(path, ["commit", "--quiet", "--no-verify", "-m", "pi-delegate: snapshot of uncommitted changes"]);
-      }
-      const base = await gitText(path, ["rev-parse", "HEAD"]);
-      await this.initSubmodules(path, snapshot);
-      const deps = await this.provideDependencies(top, path, subdir);
+      const { origin, base, snapshot, deps } = await this.prepare({ top, path, branch, subdir, includeUncommitted });
       const record2 = {
         rootId,
         repoRoot: top,
@@ -24468,6 +24292,26 @@ var Worktrees = class {
     record2.changes = await summarize(record2.path, record2.base, record2.head);
     await this.save(record2);
     return record2;
+  }
+  /**
+   * Commit the worktree's current state while a job is still running. Best
+   * effort: skipped when pi holds the index lock. Returns whether it committed.
+   */
+  async checkpoint(record2, jobId) {
+    if (!existsSync3(record2.path)) return false;
+    const add = await git(record2.path, ["add", "-A"], { allowFail: true });
+    if (add.code !== 0) return false;
+    for (const dir of record2.deps.dirs) await git(record2.path, ["reset", "--quiet", "--", dir], { allowFail: true });
+    const staged = await git(record2.path, ["diff", "--cached", "--quiet"], { allowFail: true });
+    if (staged.code === 0) return false;
+    const commit = await git(
+      record2.path,
+      ["commit", "--quiet", "--no-verify", "-m", `pi-delegate ${jobId}: checkpoint`],
+      {
+        allowFail: true
+      }
+    );
+    return commit.code === 0;
   }
   /** The job's changes (base..head) as a binary patch. */
   async patch(record2) {
@@ -24536,7 +24380,7 @@ The worktree is still active; merge branch ${record2.branch} manually or discard
   async remove(record2, keepBranch, status) {
     await git(record2.repoRoot, ["worktree", "remove", "--force", record2.path], { allowFail: true });
     if (existsSync3(record2.path)) {
-      await rm2(record2.path, { recursive: true, force: true });
+      await rm(record2.path, { recursive: true, force: true });
       await git(record2.repoRoot, ["worktree", "prune"], { allowFail: true });
     }
     if (!keepBranch) await git(record2.repoRoot, ["branch", "-D", record2.branch], { allowFail: true });
@@ -24570,7 +24414,7 @@ The worktree is still active; merge branch ${record2.branch} manually or discard
       }
       total += size;
       const target = join3(path, file);
-      await mkdir(dirname2(target), { recursive: true });
+      await mkdir2(dirname2(target), { recursive: true });
       await cp(source, target, { verbatimSymlinks: true });
       snapshot.untrackedFiles += 1;
     }
@@ -24591,13 +24435,13 @@ The worktree is still active; merge branch ${record2.branch} manually or discard
         const source = join3(top, rel);
         const target = join3(path, rel);
         try {
-          if (!(await stat2(source)).isDirectory() || existsSync3(target)) continue;
+          if (!(await stat(source)).isDirectory() || existsSync3(target)) continue;
         } catch {
           continue;
         }
         const ignored = await git(top, ["check-ignore", "-q", rel], { allowFail: true });
         if (ignored.code !== 0) continue;
-        await mkdir(dirname2(target), { recursive: true });
+        await mkdir2(dirname2(target), { recursive: true });
         if (mode === "link") {
           await symlink(source, target, "dir");
           deps.dirs.push(rel);
@@ -24607,7 +24451,7 @@ The worktree is still active; merge branch ${record2.branch} manually or discard
           await cloneTree(source, target);
           deps.dirs.push(rel);
         } catch (error2) {
-          await rm2(target, { recursive: true, force: true });
+          await rm(target, { recursive: true, force: true });
           deps.failed.push(`${rel} (${error2 instanceof Error ? error2.message.split("\n")[0] : String(error2)})`);
         }
       }
@@ -24642,19 +24486,19 @@ The worktree is still active; merge branch ${record2.branch} manually or discard
     return next;
   }
   async withFileLock(key, task) {
-    const lockDir = join3(this.config.worktreesDir, ".locks", createHash("sha1").update(key).digest("hex").slice(0, 16));
-    await mkdir(dirname2(lockDir), { recursive: true });
+    const lockDir = join3(this.config.worktreesDir, ".locks", createHash2("sha1").update(key).digest("hex").slice(0, 16));
+    await mkdir2(dirname2(lockDir), { recursive: true });
     const deadline = Date.now() + LOCK_WAIT_MS;
     for (; ; ) {
       try {
-        await mkdir(lockDir);
+        await mkdir2(lockDir);
         await writeFile(join3(lockDir, "owner"), `${process.pid}
 `);
         break;
       } catch (error2) {
         if (error2.code !== "EEXIST") throw error2;
         if (await lockIsStale(lockDir)) {
-          await rm2(lockDir, { recursive: true, force: true });
+          await rm(lockDir, { recursive: true, force: true });
           continue;
         }
         if (Date.now() > deadline) throw new Error(`timed out waiting for the git lock on ${key}`);
@@ -24664,7 +24508,7 @@ The worktree is still active; merge branch ${record2.branch} manually or discard
     try {
       return await task();
     } finally {
-      await rm2(join3(lockDir, "owner"), { force: true });
+      await rm(join3(lockDir, "owner"), { force: true });
       await rmdir(lockDir).catch(() => {
       });
     }
@@ -24677,7 +24521,7 @@ async function cloneTree(source, target) {
 async function lockIsStale(lockDir) {
   let age;
   try {
-    age = Date.now() - (await stat2(lockDir)).mtimeMs;
+    age = Date.now() - (await stat(lockDir)).mtimeMs;
   } catch {
     return false;
   }
@@ -24697,6 +24541,7 @@ var RECENT_LIMIT = 30;
 var BUDGET_GRACE_TURNS = 3;
 var DIALOG_METHODS = /* @__PURE__ */ new Set(["select", "confirm", "input", "editor"]);
 var WRITE_TOOLS = /* @__PURE__ */ new Set(["write", "edit"]);
+var TEAM_TOOLS = ["team_board", "team_add_task", "team_send", "team_note"];
 function oneLine(text2, max) {
   const flat = text2.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}\u2026` : flat;
@@ -24755,6 +24600,9 @@ var Job = class {
   error;
   stderrTail;
   worktree;
+  next;
+  chainEnd;
+  checkpointTimer;
   stopRequest;
   budgetSteeredAtTurn;
   costUnknownWarned = false;
@@ -24861,24 +24709,35 @@ var Job = class {
       lastAssistantText: this.lastAssistantText,
       stderrTail: this.stderrTail,
       worktree: this.worktree ? { ...this.worktree } : void 0,
+      next: this.next,
+      chainEnd: this.chainEnd,
       paths: this.paths
     };
   }
+  /** Record the next autopilot round, or why the chain ended. */
+  async setChain(next, chainEnd) {
+    this.next = next;
+    this.chainEnd = chainEnd;
+    await this.persist();
+  }
+  get owner() {
+    return this.deps.owner;
+  }
   /** Write the initial record while the job waits in the queue. */
   async init() {
-    await mkdir2(this.paths.dir, { recursive: true });
+    await mkdir3(this.paths.dir, { recursive: true });
     await this.persist();
   }
   async start() {
     if (this.state !== "queued") return;
-    const { config: config3 } = this.deps;
+    const { config: config2 } = this.deps;
     this.state = "starting";
     this.startedAt = Date.now();
     this.activity = this.spec.isolation === "worktree" ? "preparing worktree" : "starting pi";
     this.notify();
     try {
-      await mkdir2(this.paths.dir, { recursive: true });
-      await mkdir2(config3.sessionsDir, { recursive: true });
+      await mkdir3(this.paths.dir, { recursive: true });
+      await mkdir3(config2.sessionsDir, { recursive: true });
       this.events = createWriteStream(this.paths.events, { flags: "a" });
       this.stderr = createWriteStream(this.paths.stderr, { flags: "a" });
       this.timeoutTimer = setTimeout(() => {
@@ -24894,12 +24753,13 @@ var Job = class {
       const context = {
         canWrite: writable,
         bash: this.spec.tools.includes("bash") ? writable ? "full" : "read-only" : "none",
-        worktree: this.worktree ? { branch: this.worktree.branch } : void 0
+        worktree: this.worktree ? { branch: this.worktree.branch } : this.spec.team && writable ? { branch: `the team's member branch` } : void 0,
+        progressPath: this.spec.team ? void 0 : progressPath(config2, this.rootId)
       };
       const systemFile = join4(this.paths.dir, "system.md");
       await writeFile2(systemFile, buildSystemAppend(this.spec, context));
       const proc = new PiRpcProcess({
-        bin: config3.piBin,
+        bin: config2.piBin,
         args: this.buildArgs(systemFile),
         cwd,
         env: this.buildEnv(writeRoots, extraWritable, writable),
@@ -24911,7 +24771,8 @@ var Job = class {
       this.activity = "starting pi";
       proc.start();
       void this.persist();
-      const state = await proc.request({ type: "get_state" }, config3.startupTimeoutMs);
+      this.startCheckpoints();
+      const state = await proc.request({ type: "get_state" }, config2.startupTimeoutMs);
       this.applyState(state);
       if (this.stopRequest || this.finishing) {
         await this.finish();
@@ -25017,15 +24878,19 @@ var Job = class {
   /** Bridge shutdown: end the process without collecting anything. */
   kill() {
     if (this.isTerminal) return;
-    this.stopRequest ??= { kind: "user", reason: "bridge shut down" };
+    this.stopRequest ??= { kind: "user", reason: "pi-delegate shut down" };
     this.proc?.kill();
     if (!this.proc) void this.finish();
   }
   async prepareWorkspace() {
+    if (this.spec.team) {
+      const { writeRoots, extraWritable: extraWritable2 } = this.spec.team;
+      return { cwd: this.spec.cwd, writeRoots: [...writeRoots, tmpdir2()], extraWritable: extraWritable2 };
+    }
     if (this.spec.isolation !== "worktree") {
       const repo = canWrite(this.spec.tools) ? await repoRootOf(this.spec.cwd) : void 0;
       const common2 = repo ? await gitPath(repo, "--git-common-dir") : void 0;
-      return { cwd: this.spec.cwd, writeRoots: [this.spec.cwd, tmpdir()], extraWritable: common2 ? [common2] : [] };
+      return { cwd: this.spec.cwd, writeRoots: [this.spec.cwd, tmpdir2()], extraWritable: common2 ? [common2] : [] };
     }
     const { worktrees } = this.deps;
     let record2;
@@ -25053,7 +24918,7 @@ var Job = class {
       common && join4(common, "refs", "heads", "pi-delegate"),
       common && join4(common, "logs", "refs", "heads", "pi-delegate")
     ].filter((path) => Boolean(path));
-    return { cwd: join4(record2.path, record2.subdir), writeRoots: [record2.path, tmpdir()], extraWritable };
+    return { cwd: join4(record2.path, record2.subdir), writeRoots: [record2.path, tmpdir2()], extraWritable };
   }
   /** Clear this job's claim on the worktree when it stopped while the worktree was being prepared. */
   async releaseWorktree() {
@@ -25064,35 +24929,42 @@ var Job = class {
     void this.persist();
   }
   buildArgs(systemFile) {
-    const { config: config3 } = this.deps;
-    const tools = [.../* @__PURE__ */ new Set([...this.spec.tools, REPORT_TOOL])];
+    const { config: config2 } = this.deps;
+    const tools = [.../* @__PURE__ */ new Set([...this.spec.tools, REPORT_TOOL, ...this.spec.team ? TEAM_TOOLS : []])];
     const label = this.spec.name ? `delegate ${this.id}: ${this.spec.name}` : `delegate ${this.id}`;
-    const args = ["--session-dir", config3.sessionsDir];
+    const args = ["--session-dir", config2.sessionsDir];
     if (this.spec.resumeSession) args.push("--session", this.spec.resumeSession);
     else if (this.spec.forkSession) args.push("--fork", this.spec.forkSession);
     if (!this.spec.resumeSession) args.push("--name", label);
-    if (config3.piExtensions !== "all") args.push("--no-extensions");
-    args.push("-e", config3.extensionPath);
-    for (const extension of [...config3.piExtensionList, ...this.spec.extensions ?? []]) args.push("-e", extension);
+    if (config2.piExtensions !== "all") args.push("--no-extensions");
+    args.push("-e", config2.extensionPath);
+    for (const extension of [...config2.piExtensionList, ...this.spec.extensions ?? []]) args.push("-e", extension);
     args.push("--tools", tools.join(","), "--append-system-prompt", systemFile);
     if (this.spec.model) args.push("--model", this.spec.model);
     if (this.spec.thinking) args.push("--thinking", this.spec.thinking);
     return args;
   }
   buildEnv(writeRoots, extraWritable, writable) {
-    const { config: config3 } = this.deps;
-    const env = scrubEnvironment(process.env, config3.scrubEnv);
+    const { config: config2 } = this.deps;
+    const env = scrubEnvironment(process.env, config2.scrubEnv);
     env.PATH = [env.PATH, dirname3(process.execPath)].filter(Boolean).join(delimiter);
     env.PI_DELEGATE = "1";
     env.PI_DELEGATE_JOB_ID = this.id;
+    if (this.spec.team) {
+      env.PI_DELEGATE_TEAM_ID = this.spec.team.teamId;
+      env.PI_DELEGATE_MEMBER = this.spec.team.member;
+      env.PI_DELEGATE_MEMBER_TOKEN = this.spec.team.token;
+      env.PI_DELEGATE_SOCKET = this.spec.team.socket;
+    }
     env.PI_DELEGATE_POLICY = JSON.stringify({
       writeRoots,
       bash: writable ? "full" : "read-only",
-      isolated: this.spec.isolation === "worktree",
-      protectSecrets: config3.protectSecrets,
-      askTimeoutMs: config3.uiTimeoutMs,
-      sandbox: config3.sandbox,
-      extraWritable
+      isolated: this.spec.isolation === "worktree" || this.spec.team !== void 0,
+      protectSecrets: config2.protectSecrets,
+      askTimeoutMs: config2.uiTimeoutMs,
+      sandbox: config2.sandbox,
+      extraWritable,
+      denyRead: [config2.tokenPath]
     });
     return env;
   }
@@ -25309,8 +25181,22 @@ ${tail}` : ""}`;
     });
     return this.finishing;
   }
+  /** Periodically commit a worktree job's progress so a crash or reboot loses little. */
+  startCheckpoints() {
+    const minutes = this.deps.config.checkpointMinutes;
+    if (!this.worktree || minutes <= 0) return;
+    this.checkpointTimer = setInterval(() => {
+      const record2 = this.worktree;
+      if (!record2 || this.finishing || this.isTerminal) return;
+      this.deps.worktrees.checkpoint(record2, this.id).then((committed) => {
+        if (committed) this.pushRecent({ kind: "notice", text: "checkpoint committed" });
+      }).catch((error2) => this.deps.log(`job ${this.id}: checkpoint failed: ${String(error2)}`));
+    }, minutes * 6e4);
+    this.checkpointTimer.unref();
+  }
   async doFinish() {
     clearTimeout(this.timeoutTimer);
+    clearInterval(this.checkpointTimer);
     const proc = this.proc;
     if (proc && !proc.exited && this.state !== "starting") {
       this.setActivity("collecting results");
@@ -25349,6 +25235,11 @@ ${tail}` : ""}`;
     await this.persist();
     await Promise.all([closeStream(this.events), closeStream(this.stderr)]);
     this.deps.log(`job ${this.id}: ${this.state}${this.error ? ` (${oneLine(this.error, 200)})` : ""}`);
+    try {
+      await this.deps.onFinished(this);
+    } catch (error2) {
+      this.deps.log(`job ${this.id}: onFinished failed: ${String(error2)}`);
+    }
     this.notify();
     this.deps.onSettled(this);
   }
@@ -25442,27 +25333,43 @@ function processAlive(pid) {
 }
 var JobManager = class {
   worktrees;
+  /** Called (before waiters wake) for jobs a team started; set by the TeamManager. */
+  teamHook;
   config;
   log;
-  owner;
   jobs = /* @__PURE__ */ new Map();
   queue = [];
   running = /* @__PURE__ */ new Set();
+  finishListeners = /* @__PURE__ */ new Set();
+  countListeners = /* @__PURE__ */ new Set();
   shuttingDown = false;
-  constructor(config3, log2, owner) {
-    this.config = config3;
-    this.log = log2;
-    this.owner = owner;
-    this.worktrees = new Worktrees(config3, log2);
+  constructor(config2, log) {
+    this.config = config2;
+    this.log = log;
+    this.worktrees = new Worktrees(config2, log);
   }
-  async create(spec) {
-    if (this.shuttingDown) throw new Error("the pi bridge is shutting down");
+  /** Notified after a job finished and its follow-up work (next round, team update) was started. */
+  onFinish(listener) {
+    this.finishListeners.add(listener);
+    return () => this.finishListeners.delete(listener);
+  }
+  /** Notified whenever the number of live (queued or running) jobs changes. */
+  onLiveCount(listener) {
+    this.countListeners.add(listener);
+    return () => this.countListeners.delete(listener);
+  }
+  get liveCount() {
+    return [...this.jobs.values()].filter((job) => !job.isTerminal).length;
+  }
+  async create(spec, owner) {
+    if (this.shuttingDown) throw new Error("pi-delegate is shutting down");
     const id = this.newId();
     const job = new Job(id, spec, {
       config: this.config,
       worktrees: this.worktrees,
-      owner: this.owner,
+      owner,
       log: this.log,
+      onFinished: (finished) => this.onFinished(finished),
       onSettled: (settled) => this.onSettled(settled)
     });
     this.jobs.set(id, job);
@@ -25470,11 +25377,12 @@ var JobManager = class {
     this.queue.push(job);
     this.log(`job ${id}: created in ${spec.cwd}${spec.parentId ? ` (follow-up of ${spec.parentId})` : ""}`);
     this.pump();
+    this.emitCount();
     return job;
   }
   /** Continue a finished job's pi session with a new message, as a new job in the same conversation. */
-  async followUp(parentId, message2, options) {
-    const parent = await this.find(parentId);
+  async followUp(parentId, message2, options, owner) {
+    const parent = await this.find(await this.latestId(parentId));
     if (!parent) throw new Error(`unknown job: ${parentId}`);
     if (!TERMINAL_STATES.has(parent.state)) {
       throw new Error(`job ${parentId} is still ${parent.state}; use pi_steer to redirect it or pi_wait for it first`);
@@ -25497,14 +25405,30 @@ var JobManager = class {
       resumeSession: parent.sessionFile,
       forkSession: void 0,
       // Keep using the model the parent actually ran with.
-      model: parent.spec.model ?? parent.model
+      model: parent.spec.model ?? parent.model,
+      autopilot: options.autopilot,
+      team: void 0
     };
+    if (parent.spec.team)
+      throw new Error(
+        `job ${parentId} belongs to team ${parent.spec.team.teamId}; message the member with pi_team_message`
+      );
     const raced = [...this.jobs.values()].find((job) => job.rootId === rootId && !job.isTerminal);
     if (raced) throw new Error(`job ${raced.id} in the same conversation is still running; wait for it first`);
-    return this.create(spec);
+    return this.create(spec, owner);
   }
   get(id) {
     return this.jobs.get(id);
+  }
+  /** The latest round of an autopilot chain starting at (or passing through) `id`. */
+  async latestId(id) {
+    let current = id;
+    for (let i = 0; i < 1e3; i++) {
+      const record2 = await this.find(current);
+      if (!record2?.next) return current;
+      current = record2.next;
+    }
+    return current;
   }
   /** Position in the queue (1-based), or undefined when not queued. */
   queuePosition(job) {
@@ -25523,11 +25447,11 @@ var JobManager = class {
     const byId = /* @__PURE__ */ new Map();
     for (const job of this.jobs.values()) byId.set(job.id, job.snapshot());
     if (includeDisk && existsSync4(this.config.jobsDir)) {
-      const ids = (await readdir2(this.config.jobsDir)).filter((id) => ID_PATTERN.test(id) && !byId.has(id));
+      const ids = (await readdir(this.config.jobsDir)).filter((id) => ID_PATTERN.test(id) && !byId.has(id));
       const records = await Promise.all(ids.map((id) => readRecord(join5(this.config.jobsDir, id, "job.json"))));
       for (const record2 of records) {
         if (!record2) continue;
-        if (!TERMINAL_STATES.has(record2.state) && !processAlive(record2.owner?.bridgePid)) {
+        if (!TERMINAL_STATES.has(record2.state) && !processAlive(record2.owner?.hostPid)) {
           record2.warnings = [...record2.warnings, "this job's bridge process ended before the job finished"];
         }
         byId.set(record2.id, record2);
@@ -25606,7 +25530,7 @@ var JobManager = class {
     const worktree = await this.worktrees.load(rootId);
     if (worktree?.activeJob && !this.jobs.has(worktree.activeJob)) {
       const other = await this.find(worktree.activeJob);
-      if (other && !TERMINAL_STATES.has(other.state) && processAlive(other.owner?.bridgePid)) return other.id;
+      if (other && !TERMINAL_STATES.has(other.state) && processAlive(other.owner?.hostPid)) return other.id;
     }
     return void 0;
   }
@@ -25616,6 +25540,79 @@ var JobManager = class {
     if (TERMINAL_STATES.has(record2.state))
       return `job ${id} already finished (${record2.state}); use pi_follow_up to continue it`;
     return `job ${id} is not running in this session`;
+  }
+  /**
+   * Mark jobs whose host process died (crash, reboot, daemon stop) as aborted,
+   * commit what their worktrees hold, and release the worktrees, so they can
+   * be continued with pi_follow_up.
+   */
+  async recoverInterrupted() {
+    if (!existsSync4(this.config.jobsDir)) return [];
+    const recovered = [];
+    for (const id of await readdir(this.config.jobsDir)) {
+      if (!ID_PATTERN.test(id) || this.jobs.has(id)) continue;
+      const path = join5(this.config.jobsDir, id, "job.json");
+      const record2 = await readRecord(path);
+      if (!record2 || TERMINAL_STATES.has(record2.state) || processAlive(record2.owner?.hostPid)) continue;
+      record2.state = "aborted";
+      record2.stopReason = "interrupted: pi-delegate stopped while the job ran (crash, reboot, or daemon exit); continue it with pi_follow_up";
+      record2.endedAt = Date.now();
+      record2.pendingInput = [];
+      record2.activity = void 0;
+      const rootId = record2.spec.rootId ?? record2.id;
+      const worktree = record2.spec.isolation === "worktree" ? await this.worktrees.load(rootId) : void 0;
+      if (worktree?.status === "active" && worktree.activeJob === id) {
+        try {
+          record2.worktree = await this.worktrees.commitRun(worktree, id, "work saved after an interruption");
+        } catch (error2) {
+          record2.warnings = [
+            ...record2.warnings,
+            `could not commit the worktree after the interruption: ${String(error2)}`
+          ];
+        }
+        worktree.activeJob = void 0;
+        await this.worktrees.save(worktree);
+      }
+      await writeFile3(path, `${JSON.stringify(record2, null, 2)}
+`);
+      recovered.push(id);
+      this.log(`job ${id}: marked interrupted`);
+    }
+    return recovered;
+  }
+  async onFinished(job) {
+    const snapshot = job.snapshot();
+    if (!snapshot.spec.team) {
+      await appendProgress(this.config, snapshot).catch((error2) => {
+        this.log(`job ${job.id}: progress log failed: ${String(error2)}`);
+      });
+    }
+    if (snapshot.spec.autopilot) await this.continueChain(job);
+    if (snapshot.spec.team && this.teamHook) await this.teamHook(job);
+  }
+  /** Start the next autopilot round, or record why the chain ends. */
+  async continueChain(job) {
+    const snapshot = job.snapshot();
+    const previous = snapshot.spec.parentId ? await this.find(snapshot.spec.parentId) : void 0;
+    const decision = await decideNextRound(this.config, snapshot, previous?.spec.autopilot ? previous : void 0);
+    if (!decision) return;
+    if ("end" in decision || this.shuttingDown) {
+      const reason = "end" in decision ? decision.end : "pi-delegate is shutting down";
+      await job.setChain(void 0, reason);
+      this.log(`job ${job.id}: autopilot chain ended (${reason})`);
+      return;
+    }
+    try {
+      const next = await this.create(decision.next, job.owner);
+      await job.setChain(next.id, void 0);
+      this.log(`job ${job.id}: autopilot round ${decision.next.autopilot?.round} is ${next.id}`);
+    } catch (error2) {
+      await job.setChain(void 0, `could not start the next round: ${String(error2)}`);
+    }
+  }
+  emitCount() {
+    const live = this.liveCount;
+    for (const listener of this.countListeners) listener(live);
   }
   pump() {
     while (!this.shuttingDown && this.running.size < this.config.maxConcurrent && this.queue.length > 0) {
@@ -25630,6 +25627,8 @@ var JobManager = class {
     if (index !== -1) this.queue.splice(index, 1);
     this.running.delete(job);
     this.pump();
+    for (const listener of this.finishListeners) listener(job);
+    this.emitCount();
   }
   newId() {
     for (; ; ) {
@@ -25646,10 +25645,603 @@ async function readRecord(path) {
   }
 }
 
+// src/bridge/cleanup.ts
+import { existsSync as existsSync5 } from "node:fs";
+import { readdir as readdir2, readFile as readFile4, rm as rm2, stat as stat2 } from "node:fs/promises";
+import { join as join6 } from "node:path";
+async function readJson(path) {
+  try {
+    return JSON.parse(await readFile4(path, "utf8"));
+  } catch {
+    return void 0;
+  }
+}
+async function sizeOf(path) {
+  try {
+    const info = await stat2(path);
+    if (!info.isDirectory()) return info.size;
+    let total = 0;
+    for (const entry of await readdir2(path)) total += await sizeOf(join6(path, entry));
+    return total;
+  } catch {
+    return 0;
+  }
+}
+async function listJson(dir) {
+  return existsSync5(dir) ? (await readdir2(dir)).filter((name) => name.endsWith(".json")) : [];
+}
+async function cleanup(config2, options) {
+  const cutoff = Date.now() - options.olderThanDays * 24 * 3600 * 1e3;
+  const report = {
+    dryRun: options.dryRun,
+    jobs: [],
+    sessions: 0,
+    worktreeRecords: [],
+    branches: [],
+    teams: [],
+    progressLogs: 0,
+    hookState: 0,
+    bytes: 0,
+    kept: []
+  };
+  const remove = async (path) => {
+    report.bytes += await sizeOf(path);
+    if (!options.dryRun) await rm2(path, { recursive: true, force: true });
+  };
+  const activeRoots = /* @__PURE__ */ new Set();
+  for (const file of await listJson(config2.worktreesDir)) {
+    const record2 = await readJson(join6(config2.worktreesDir, file));
+    if (!record2) continue;
+    const old = record2.updatedAt < cutoff;
+    if (record2.status === "active") {
+      activeRoots.add(record2.rootId);
+      if (old)
+        report.kept.push(
+          `active worktree ${record2.branch} (unchanged for ${options.olderThanDays}+ days; pi_merge to finish it)`
+        );
+      continue;
+    }
+    if (!old) continue;
+    if (record2.status === "kept") {
+      if (!options.deleteKeptBranches) {
+        report.kept.push(`branch ${record2.branch} in ${record2.repoRoot} (kept; pass delete_kept_branches to remove)`);
+        continue;
+      }
+      if (!options.dryRun && existsSync5(record2.repoRoot)) {
+        await git(record2.repoRoot, ["branch", "-D", record2.branch], { allowFail: true });
+      }
+      report.branches.push(record2.branch);
+    }
+    await remove(join6(config2.worktreesDir, file));
+    report.worktreeRecords.push(record2.rootId);
+  }
+  const keptTeams = /* @__PURE__ */ new Set();
+  if (existsSync5(config2.teamsDir)) {
+    for (const id of await readdir2(config2.teamsDir)) {
+      const team = await readJson(join6(config2.teamsDir, id, "team.json"));
+      if (!team) continue;
+      if (team.merged && team.updatedAt < cutoff) {
+        await remove(join6(config2.teamsDir, id));
+        report.teams.push(id);
+      } else {
+        keptTeams.add(id);
+        if (!team.merged && team.updatedAt < cutoff) {
+          report.kept.push(`team ${id} (${team.status}, work not merged; pi_team_merge to finish it)`);
+        }
+      }
+    }
+  }
+  const jobIds = existsSync5(config2.jobsDir) ? (await readdir2(config2.jobsDir)).filter((id) => /^pi-[a-z0-9]{6,}$/.test(id)) : [];
+  const keptSessions = /* @__PURE__ */ new Set();
+  const doomedSessions = /* @__PURE__ */ new Set();
+  const keptRoots = /* @__PURE__ */ new Set();
+  const removedRoots = /* @__PURE__ */ new Set();
+  for (const id of jobIds) {
+    const record2 = await readJson(join6(config2.jobsDir, id, "job.json"));
+    const finishedAt = record2?.endedAt ?? record2?.createdAt ?? 0;
+    const removable = record2 !== void 0 && !options.liveJobs.has(id) && TERMINAL_STATES.has(record2.state) && finishedAt < cutoff && !activeRoots.has(record2.spec.rootId ?? id) && !(record2.spec.team && keptTeams.has(record2.spec.team.teamId));
+    const session = record2?.sessionFile;
+    const rootId = record2?.spec.rootId ?? id;
+    if (!removable) {
+      if (session) keptSessions.add(session);
+      keptRoots.add(rootId);
+      continue;
+    }
+    removedRoots.add(rootId);
+    if (session?.startsWith(config2.sessionsDir)) doomedSessions.add(session);
+    await remove(join6(config2.jobsDir, id));
+    report.jobs.push(id);
+  }
+  for (const session of doomedSessions) {
+    if (keptSessions.has(session) || !existsSync5(session)) continue;
+    await remove(session);
+    report.sessions += 1;
+  }
+  for (const rootId of removedRoots) {
+    const dir = join6(config2.threadsDir, rootId);
+    if (keptRoots.has(rootId) || !existsSync5(dir)) continue;
+    await remove(dir);
+    report.progressLogs += 1;
+  }
+  const hookDir = join6(config2.home, "hook-state");
+  for (const file of await listJson(hookDir)) {
+    const path = join6(hookDir, file);
+    if ((await stat2(path)).mtimeMs < cutoff) {
+      await remove(path);
+      report.hookState += 1;
+    }
+  }
+  return report;
+}
+
+// src/bridge/format.ts
+import { realpathSync as realpathSync2 } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+import { isAbsolute, relative as relative2 } from "node:path";
+var HOME = homedir2();
+var MAX_LISTED_FILES = 60;
+function tildify(path) {
+  return path.startsWith(`${HOME}/`) ? `~${path.slice(HOME.length)}` : path;
+}
+function displayPath(file, roots) {
+  const candidates = [];
+  for (const root of roots) {
+    candidates.push(root);
+    try {
+      candidates.push(realpathSync2(root));
+    } catch {
+    }
+  }
+  for (const root of candidates) {
+    const rel = relative2(root, file);
+    if (rel && !rel.startsWith("..") && !isAbsolute(rel)) return rel;
+  }
+  return tildify(file);
+}
+function formatDuration(ms) {
+  const total = Math.max(0, Math.round(ms / 1e3));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor(total % 3600 / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}h${String(m).padStart(2, "0")}m`;
+  if (m > 0) return `${m}m${String(s).padStart(2, "0")}s`;
+  return `${s}s`;
+}
+function truncate(text2, max, hint) {
+  if (text2.length <= max) return text2;
+  return `${text2.slice(0, max)}
+\u2026 [${text2.length - max} more characters; ${hint}]`;
+}
+function firstLine(text2, max = 100) {
+  const line = text2.trim().split("\n")[0] ?? "";
+  return line.length > max ? `${line.slice(0, max - 1)}\u2026` : line;
+}
+function elapsed(s) {
+  return (s.endedAt ?? Date.now()) - (s.startedAt ?? s.createdAt);
+}
+function headerLine(s) {
+  const id = s.spec.profile ? `${s.id} [${s.spec.profile}]` : s.id;
+  const parts = [id, s.state.replace("_", " ")];
+  if ((s.pendingInput?.length ?? 0) > 0) parts.push("\u23F8 needs your answer");
+  if (s.startedAt) parts.push(formatDuration(elapsed(s)));
+  if (s.turns) parts.push(`${s.turns} turn${s.turns === 1 ? "" : "s"}`);
+  if (s.toolCalls) parts.push(`${s.toolCalls} tool call${s.toolCalls === 1 ? "" : "s"}`);
+  if (s.usage.costUsd > 0) parts.push(`$${s.usage.costUsd.toFixed(s.usage.costUsd < 1 ? 3 : 2)}`);
+  if (s.model ?? s.spec.model) parts.push(String(s.model ?? s.spec.model));
+  return parts.join(" \xB7 ");
+}
+function activityLine(item) {
+  const mark = item.kind === "warning" ? "\u26A0" : item.kind === "notice" ? "\u2022" : item.ok === false ? "\u2717" : "\u2713";
+  const time3 = item.durationMs !== void 0 && item.durationMs >= 1e3 ? ` (${formatDuration(item.durationMs)})` : "";
+  return `  ${mark} ${item.text}${time3}`;
+}
+function contextLines(s) {
+  const ap = s.spec.autopilot;
+  const lines = [`task: ${firstLine(ap?.goal ?? s.spec.task)}`];
+  if (ap) {
+    lines.push(
+      `autopilot round ${ap.round}/${ap.maxRounds}${ap.round > 1 ? ` (chain ${s.spec.rootId})` : ""} \xB7 ends by ${new Date(ap.deadline).toISOString().slice(0, 16).replace("T", " ")} UTC${ap.freshContext ? " \xB7 fresh context per round" : ""}`
+    );
+  } else if (s.spec.parentId) {
+    lines.push(`follow-up of ${s.spec.parentId} (conversation ${s.spec.rootId ?? s.spec.parentId})`);
+  }
+  if (s.spec.team)
+    lines.push(
+      `team ${s.spec.team.teamId} \xB7 member ${s.spec.team.member}${s.spec.team.taskId ? ` \xB7 task ${s.spec.team.taskId}` : ""}`
+    );
+  return lines;
+}
+function formatChain(rounds, progressFile) {
+  if (rounds.length === 0 || !rounds[0]?.spec.autopilot) return [];
+  const last = rounds.at(-1);
+  const cost = rounds.reduce((sum, round) => sum + round.usage.costUsd, 0);
+  const lines = [
+    "",
+    `## Autopilot: ${rounds.length} round${rounds.length === 1 ? "" : "s"}, $${cost.toFixed(3)} in total`
+  ];
+  for (const round of rounds) {
+    const status = round.report?.status ?? round.state;
+    lines.push(
+      `- ${round.spec.autopilot?.round}. ${round.id} \xB7 ${status} \xB7 ${firstLine(round.report?.summary ?? round.stopReason ?? round.error ?? "", 120)}`
+    );
+  }
+  if (last?.chainEnd) lines.push(`Chain ended: ${last.chainEnd}.`);
+  else if (last && !["succeeded", "failed", "aborted", "timed_out"].includes(last.state))
+    lines.push("The chain is still running.");
+  if (progressFile) lines.push(`Progress log: ${tildify(progressFile)}`);
+  return lines;
+}
+function formatStarted(s, queuePosition) {
+  const lines = [headerLine(s), ...contextLines(s)];
+  const isolation = s.spec.isolation === "worktree" ? `worktree (branch pi-delegate/${s.spec.rootId ?? s.id})` : "none";
+  lines.push(
+    `cwd: ${tildify(s.spec.cwd)} \xB7 tools: ${s.spec.tools.join(",")} \xB7 isolation: ${isolation} \xB7 timeout: ${formatDuration(s.spec.timeoutS * 1e3)}`
+  );
+  if (queuePosition !== void 0)
+    lines.push(`queued at position ${queuePosition}; it starts when a running job finishes.`);
+  lines.push("", `Call pi_wait with job_id "${s.id}" to wait for the result, or pi_abort to stop it.`);
+  return lines.join("\n");
+}
+function formatPendingInput(jobId, inputs) {
+  if (inputs.length === 0) return [];
+  const lines = ["", `\u23F8 pi is waiting for your answer (${inputs.length}):`];
+  for (const input of inputs) {
+    const left = Math.max(0, Math.round((input.expiresAt - Date.now()) / 1e3));
+    lines.push(
+      `- request_id "${input.id}" (${input.method}, cancelled automatically in ${formatDuration(left * 1e3)}): ${input.title}`
+    );
+    if (input.message) lines.push(`  ${input.message.replace(/\n/g, "\n  ")}`);
+    if (input.options?.length)
+      lines.push(`  options: ${input.options.map((option) => JSON.stringify(option)).join(", ")}`);
+  }
+  const first = inputs[0];
+  const how = first?.method === "confirm" ? `confirmed: true or false` : first?.method === "select" ? "value: one of the options" : "value: your text";
+  lines.push(`Answer with pi_respond (job_id "${jobId}", request_id, ${how}; or cancel: true).`);
+  return lines;
+}
+function formatProgress(s, queuePosition) {
+  const lines = [headerLine(s), ...contextLines(s)];
+  if (queuePosition !== void 0) lines.push(`queued at position ${queuePosition}`);
+  if (s.worktree) lines.push(`worktree: ${tildify(s.worktree.path)} (${s.worktree.branch})`);
+  if (s.activity) lines.push(`now: ${s.activity}`);
+  const recent = s.recent.slice(-8);
+  if (recent.length > 0) lines.push("recent:", ...recent.map(activityLine));
+  lines.push(...formatPendingInput(s.id, s.pendingInput ?? []));
+  if ((s.pendingInput?.length ?? 0) === 0) {
+    lines.push(
+      "",
+      `Still running. Call pi_wait again with job_id "${s.id}" to keep waiting, pi_steer to redirect it, or pi_abort to stop it.`
+    );
+  }
+  return lines.join("\n");
+}
+function list2(title, items) {
+  if (!items || items.length === 0) return [];
+  return ["", `## ${title}`, ...items.map((item) => `- ${item}`)];
+}
+function reportSection(report, detail, recordPath) {
+  const lines = [];
+  const confidence = report.confidence ? ` \xB7 confidence: ${report.confidence}` : "";
+  lines.push(`report: ${report.status}${confidence}`, "", "## Summary", report.summary.trim());
+  if (report.details?.trim()) {
+    const max = detail === "full" ? 4e4 : 6e3;
+    lines.push(
+      "",
+      "## Details",
+      truncate(report.details.trim(), max, `pi_result detail="full" or ${tildify(recordPath)}`)
+    );
+  }
+  if (report.findings?.length) {
+    lines.push("", `## Findings (${report.findings.length})`);
+    for (const finding of report.findings) {
+      const where = finding.file ? `${finding.file}${finding.line ? `:${finding.line}` : ""} \u2014 ` : "";
+      lines.push(`- ${finding.severity ? `[${finding.severity}] ` : ""}${where}${finding.message}`);
+    }
+  }
+  lines.push(...list2("Changed files (reported by pi)", report.changed_files));
+  if (report.tests) {
+    const state = !report.tests.ran ? "not run" : report.tests.passed === false ? "FAILED" : report.tests.passed ? "passed" : "ran";
+    lines.push("", "## Tests", `${state}${report.tests.summary ? ` \u2014 ${report.tests.summary}` : ""}`);
+  }
+  lines.push(...list2("Commands run", report.commands_run));
+  lines.push(...list2("Open questions", report.open_questions));
+  lines.push(...list2("Next steps", report.next_steps));
+  return lines;
+}
+function worktreeSection(w) {
+  const lines = ["", `## Worktree: ${w.branch} (${w.status})`];
+  const changes = w.changes;
+  if (w.status === "active") {
+    if (!changes || changes.files.length === 0) {
+      lines.push("No changes yet.", `Discard with pi_merge action "discard".`);
+      return lines;
+    }
+    lines.push(
+      `${changes.files.length} file${changes.files.length === 1 ? "" : "s"} changed, +${changes.insertions} \u2212${changes.deletions} (since ${w.base.slice(0, 10)}):`,
+      ...changes.files.slice(0, MAX_LISTED_FILES).map((file) => `- ${file.status} ${file.path}`)
+    );
+    if (changes.files.length > MAX_LISTED_FILES) lines.push(`- \u2026 ${changes.files.length - MAX_LISTED_FILES} more`);
+    lines.push(
+      "",
+      `Review: git -C ${tildify(w.repoRoot)} diff ${w.base.slice(0, 10)} ${w.branch}`,
+      `Files: ${tildify(w.path)}`,
+      'Then pi_merge with action "apply" (patch your working tree), "keep_branch", or "discard". Use pi_follow_up to ask pi for changes first.'
+    );
+  } else if (changes) {
+    lines.push(`${changes.files.length} files, +${changes.insertions} \u2212${changes.deletions}.`);
+  }
+  if (w.deps.mode === "link" && w.deps.dirs.length > 0) {
+    lines.push(
+      `\u26A0 ${w.deps.dirs.join(", ")} ${w.deps.dirs.length === 1 ? "is" : "are"} symlinked: changes there affect your repository.`
+    );
+  }
+  if (w.snapshot.trackedChanges || w.snapshot.untrackedFiles > 0) {
+    lines.push(
+      `Started from HEAD ${w.origin.slice(0, 10)} plus your uncommitted changes${w.snapshot.untrackedFiles ? ` and ${w.snapshot.untrackedFiles} untracked files` : ""}; they are not part of the diff.`
+    );
+  }
+  return lines;
+}
+function formatResult(s, detail = "summary", chain) {
+  const lines = [headerLine(s), ...contextLines(s)];
+  if (s.stopReason) lines.push(`stopped: ${s.stopReason}`);
+  if (s.error) lines.push(`error: ${truncate(s.error, detail === "full" ? 8e3 : 1500, "see stderr.log")}`);
+  if (s.report) {
+    lines.push(...reportSection(s.report, detail, s.paths.record));
+  } else if (s.lastAssistantText) {
+    lines.push(
+      "",
+      `\u26A0 pi did not call ${REPORT_TOOL}. Its last message:`,
+      "",
+      truncate(s.lastAssistantText, detail === "full" ? 4e4 : 6e3, `pi_result detail="full"`)
+    );
+  } else if (s.state === "succeeded") {
+    lines.push("", "pi produced no report and no text.");
+  }
+  if (s.worktree) {
+    lines.push(...worktreeSection(s.worktree));
+  } else if (s.filesWritten.length > 0) {
+    const claimed = s.report?.changed_files ?? [];
+    const shown = s.filesWritten.map((file) => displayPath(file, [s.spec.cwd]));
+    const unreported = shown.filter(
+      (file) => !claimed.some((path) => file === path || file.endsWith(`/${path}`) || path.endsWith(`/${file}`))
+    );
+    lines.push(
+      "",
+      `## Files pi wrote or edited (observed)${s.report && unreported.length ? ` \u2014 not in its report: ${unreported.join(", ")}` : ""}`,
+      ...shown.map((file) => `- ${file}`)
+    );
+  }
+  if (detail === "summary" && !s.report && s.state !== "succeeded" && s.recent.length > 0) {
+    lines.push("", "## Last activity", ...s.recent.slice(-8).map(activityLine));
+  }
+  if (chain) lines.push(...formatChain(chain.rounds, chain.progressFile));
+  if (s.warnings.length > 0) lines.push(...list2("Warnings", s.warnings));
+  if (detail === "full") {
+    if (s.report && s.lastAssistantText) {
+      lines.push("", "## Last assistant message", truncate(s.lastAssistantText, 1e4, "see the session file"));
+    }
+    if (s.recent.length > 0) lines.push("", "## Activity (most recent last)", ...s.recent.map(activityLine));
+    if (s.stderrTail)
+      lines.push("", "## pi stderr (tail)", "```", truncate(s.stderrTail, 4e3, "see stderr.log"), "```");
+    const u = s.usage;
+    lines.push(
+      "",
+      "## Usage",
+      `input ${u.input} \xB7 output ${u.output} \xB7 cache read ${u.cacheRead} \xB7 cache write ${u.cacheWrite} tokens \xB7 $${u.costUsd.toFixed(4)}`
+    );
+  }
+  lines.push("", "---");
+  if (s.sessionFile) lines.push(`session: ${tildify(s.sessionFile)} (continue with pi_follow_up)`);
+  lines.push(`job dir: ${tildify(s.paths.dir)} (job.json, events.jsonl, stderr.log)`);
+  return lines.join("\n");
+}
+function formatJobList(jobs) {
+  if (jobs.length === 0) return "No pi jobs.";
+  return jobs.map((s) => {
+    const outcome = s.report ? ` \xB7 report: ${s.report.status}` : s.error ? ` \xB7 ${firstLine(s.error, 60)}` : "";
+    const extra = [];
+    if (s.spec.parentId) extra.push(`follow-up of ${s.spec.parentId}`);
+    if (s.worktree)
+      extra.push(
+        `worktree ${s.worktree.status}${s.worktree.changes ? `, ${s.worktree.changes.files.length} files` : ""}`
+      );
+    return `${headerLine(s)}${outcome}
+  ${firstLine(s.spec.name ?? s.spec.task)}${extra.length ? ` (${extra.join("; ")})` : ""}`;
+  }).join("\n");
+}
+function formatProfiles(profiles, errors) {
+  const lines = [];
+  if (profiles.length === 0) lines.push("No profiles.");
+  for (const profile of profiles) {
+    const settings = [
+      profile.model ? `model ${profile.model}` : "default model",
+      profile.thinking ? `thinking ${profile.thinking}` : void 0,
+      `tools ${(profile.tools ?? ["(default)"]).join(",")}`,
+      profile.extensions ? `extensions ${profile.extensions.join(",")}` : void 0,
+      profile.isolation ? `isolation ${profile.isolation}` : void 0,
+      profile.timeoutS ? `timeout ${formatDuration(profile.timeoutS * 1e3)}` : void 0,
+      profile.maxTurns ? `max ${profile.maxTurns} turns` : void 0,
+      profile.maxCostUsd ? `max $${profile.maxCostUsd}` : void 0
+    ].filter(Boolean);
+    lines.push(
+      `${profile.name} (${profile.source}) \u2014 ${profile.description || "no description"}`,
+      `  ${settings.join(" \xB7 ")}`
+    );
+  }
+  if (errors.length > 0) lines.push("", "Profiles that failed to load:", ...errors.map((error2) => `- ${error2}`));
+  return lines.join("\n");
+}
+function formatMerge(outcome) {
+  const lines = [`${outcome.record.id}: ${outcome.action.replace("_", " ")}`, outcome.message];
+  const apply = outcome.apply;
+  if (apply && apply.files.length > 0 && apply.outcome !== "failed") {
+    lines.push("", "Files:", ...apply.files.slice(0, MAX_LISTED_FILES).map((file) => `- ${file.status} ${file.path}`));
+  }
+  if (apply?.conflicts.length) lines.push("", "Conflicts:", ...apply.conflicts.map((file) => `- ${file}`));
+  if (apply?.outcome === "applied")
+    lines.push("", "Review the changes (git diff) and run the tests before relying on them.");
+  return lines.join("\n");
+}
+function bytes(count) {
+  if (count < 1024) return `${count} B`;
+  if (count < 1024 * 1024) return `${(count / 1024).toFixed(1)} KB`;
+  return `${(count / 1024 / 1024).toFixed(1)} MB`;
+}
+function formatCleanup(report, olderThanDays) {
+  const verb = report.dryRun ? "Would remove" : "Removed";
+  const lines = [
+    `${verb} (finished more than ${olderThanDays} days ago): ${report.jobs.length} jobs, ${report.sessions} pi sessions, ${report.progressLogs} progress logs, ${report.teams.length} teams, ${report.worktreeRecords.length} worktree records, ${report.branches.length} kept branches, ${report.hookState} hook state files \u2014 ${bytes(report.bytes)}.`
+  ];
+  if (report.jobs.length > 0) lines.push(`jobs: ${report.jobs.join(", ")}`);
+  if (report.branches.length > 0) lines.push(`branches: ${report.branches.join(", ")}`);
+  if (report.kept.length > 0) lines.push("", "Left alone:", ...report.kept.map((item) => `- ${item}`));
+  if (report.dryRun) lines.push("", "This was a dry run. Call pi_cleanup with dry_run: false to delete.");
+  return lines.join("\n");
+}
+function teamHeader(team) {
+  const done = team.tasks.filter((t) => t.status === "done").length;
+  const working = team.members.filter((m) => m.currentJob).length;
+  const parts = [
+    team.name ? `${team.id} "${team.name}"` : team.id,
+    team.status,
+    formatDuration(Date.now() - team.createdAt),
+    `$${team.spentUsd.toFixed(team.spentUsd < 1 ? 3 : 2)}`,
+    `${team.members.length} members (${working} working)`,
+    `${done}/${team.tasks.length} tasks done`
+  ];
+  if (team.merged) parts.push(`work ${team.merged}`);
+  return parts.join(" \xB7 ");
+}
+function formatTeam(team, view, detail = "summary") {
+  const lines = [teamHeader(team), `goal: ${firstLine(team.goal, 200)}`];
+  if (team.statusReason) lines.push(`status: ${team.statusReason}`);
+  lines.push("", "Members:");
+  for (const member of team.members) {
+    const activity = member.currentJob ? view.activity.get(member.currentJob) : void 0;
+    const doing = member.currentJob ? `working on ${member.currentTask ?? "messages"} (${member.currentJob}${activity ? `, ${activity}` : ""})` : member.status;
+    lines.push(
+      `- ${member.name}${member.profile ? ` [${member.profile}]` : ""}${member.model ? ` ${member.model}` : ""}: ${doing} \xB7 $${member.spentUsd.toFixed(3)}`
+    );
+  }
+  lines.push("", "Tasks:");
+  if (team.tasks.length === 0) lines.push("- (none yet; add tasks with pi_team_tasks)");
+  for (const task of team.tasks) {
+    const who = task.owner ? ` \xB7 ${task.owner}` : task.assignee ? ` \xB7 for ${task.assignee}` : "";
+    const deps = task.dependsOn.length ? ` \xB7 after ${task.dependsOn.join(",")}` : "";
+    const tries = task.attempts > 0 ? ` \xB7 attempt ${task.attempts + (task.status === "in_progress" ? 1 : 0)}` : "";
+    lines.push(`- ${task.id} ${task.status}${who}${deps}${tries}: ${firstLine(task.title, 100)}`);
+    if (task.result && (detail === "full" || task.status !== "done")) {
+      lines.push(
+        `  last result (${task.result.status}, ${task.result.jobId}): ${firstLine(task.result.summary, detail === "full" ? 600 : 200)}`
+      );
+    } else if (task.result && task.status === "done") {
+      lines.push(`  ${firstLine(task.result.summary, 160)}`);
+    }
+    const lastNote = task.notes.at(-1);
+    if (lastNote && task.status !== "done") lines.push(`  note (${lastNote.by}): ${firstLine(lastNote.text, 200)}`);
+  }
+  const forLead = team.messages.filter((m) => m.to === "lead");
+  const fresh = forLead.filter(
+    (m) => !m.seen && (view.shownMessages === void 0 || view.shownMessages.includes(m.id))
+  );
+  if (fresh.length > 0) {
+    lines.push("", `Messages for you (${fresh.length} new):`);
+    for (const message2 of fresh) lines.push(`- ${message2.from}: ${message2.text}`);
+  } else if (detail === "full" && forLead.length > 0) {
+    lines.push("", "Messages for you:");
+    for (const message2 of forLead.slice(-10)) lines.push(`- ${message2.from}: ${message2.text}`);
+  }
+  if (view.questions.length > 0) {
+    lines.push("", "\u23F8 Questions waiting for your answer (pi_respond):");
+    for (const { member, jobId, input } of view.questions) {
+      lines.push(`- ${member}: job_id "${jobId}", request_id "${input.id}" (${input.method}): ${input.title}`);
+      if (input.message) lines.push(`  ${input.message}`);
+    }
+  }
+  const changes = view.changes;
+  lines.push(
+    "",
+    `Team branch ${team.branch}: ${changes ? `${changes.files} files changed, +${changes.insertions} \u2212${changes.deletions}` : "no changes yet"} (review: git -C ${tildify(team.repoRoot)} diff ${team.base.slice(0, 10)} ${team.branch})`
+  );
+  if (detail === "full") {
+    lines.push(
+      "",
+      "Recent events:",
+      ...team.log.slice(-20).map((entry) => `- ${new Date(entry.at).toISOString().slice(11, 19)} ${entry.text}`)
+    );
+  }
+  const next = [];
+  if (view.questions.length) next.push("answer the questions with pi_respond");
+  if (fresh.length) next.push("reply with pi_team_message if needed");
+  if (team.status === "completed" && !team.merged)
+    next.push('review the team branch, then pi_team_merge with "apply", "keep_branch", or "discard"');
+  if (team.status === "active" && team.members.some((m) => m.currentJob))
+    next.push("pi_team_status with wait_s to wait for the next change");
+  if (team.status === "paused" || team.status === "stopped")
+    next.push("pi_team_resume to continue, or pi_team_merge to finish");
+  if (team.statusReason?.startsWith("stalled"))
+    next.push("unblock with pi_team_tasks (add, reassign, or reopen tasks)");
+  if (next.length) lines.push("", `Next: ${next.join("; ")}.`);
+  return lines.join("\n");
+}
+function formatTeamList(teams) {
+  if (teams.length === 0) return "No teams.";
+  return teams.map((team) => `${teamHeader(team)}
+  ${firstLine(team.goal, 120)}`).join("\n");
+}
+
+// src/bridge/notify.ts
+import { execFile as execFile2, spawn as spawn3 } from "node:child_process";
+var Notifier = class {
+  enabled;
+  log;
+  constructor(config2, log) {
+    this.enabled = config2.notify && (process.platform === "darwin" || process.platform === "linux");
+    this.log = log;
+  }
+  send(title, message2) {
+    if (!this.enabled) return;
+    const body = message2.replace(/\s+/g, " ").slice(0, 240);
+    const done = (error2) => {
+      if (error2) this.log(`notification failed: ${error2.message}`);
+    };
+    if (process.platform === "darwin") {
+      const script = `display notification ${JSON.stringify(body)} with title ${JSON.stringify(title)} sound name "Glass"`;
+      execFile2("/usr/bin/osascript", ["-e", script], { timeout: 1e4 }, done);
+    } else {
+      execFile2("notify-send", ["--app-name=pi-delegate", title, body], { timeout: 1e4 }, done);
+    }
+  }
+};
+var KeepAwake = class {
+  enabled;
+  child;
+  constructor(config2) {
+    this.enabled = config2.keepAwake && process.platform === "darwin";
+  }
+  set(active) {
+    if (!this.enabled) return;
+    if (active && !this.child) {
+      this.child = spawn3("/usr/bin/caffeinate", ["-i", "-w", String(process.pid)], { stdio: "ignore" });
+      this.child.once("exit", () => {
+        this.child = void 0;
+      });
+      this.child.unref();
+    } else if (!active && this.child) {
+      this.child.kill();
+      this.child = void 0;
+    }
+  }
+  get active() {
+    return this.child !== void 0;
+  }
+};
+
 // src/bridge/pi-version.ts
-import { execFile as execFile2 } from "node:child_process";
+import { execFile as execFile3 } from "node:child_process";
 import { promisify as promisify2 } from "node:util";
-var execFileAsync2 = promisify2(execFile2);
+var execFileAsync2 = promisify2(execFile3);
 var MIN_PI_VERSION = "1.8.0";
 function compareVersions(a, b) {
   const pa = a.split(/[.-]/).map((part) => Number.parseInt(part, 10) || 0);
@@ -25684,13 +26276,13 @@ async function checkPiVersion(piBin, scrub) {
 }
 
 // src/bridge/spec.ts
-import { existsSync as existsSync6, statSync } from "node:fs";
-import { isAbsolute as isAbsolute2, join as join7, resolve as resolve3 } from "node:path";
+import { existsSync as existsSync7, statSync } from "node:fs";
+import { isAbsolute as isAbsolute2, join as join8, resolve as resolve3 } from "node:path";
 
 // src/bridge/profiles.ts
-import { existsSync as existsSync5 } from "node:fs";
-import { readdir as readdir3, readFile as readFile4 } from "node:fs/promises";
-import { basename as basename2, join as join6 } from "node:path";
+import { existsSync as existsSync6 } from "node:fs";
+import { readdir as readdir3, readFile as readFile5 } from "node:fs/promises";
+import { basename as basename2, join as join7 } from "node:path";
 var NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 var KEYS = /* @__PURE__ */ new Set([
   "name",
@@ -25800,12 +26392,12 @@ async function loadProfiles(dirs) {
   const profiles = /* @__PURE__ */ new Map();
   const errors = [];
   for (const { dir, source } of dirs) {
-    if (!existsSync5(dir)) continue;
+    if (!existsSync6(dir)) continue;
     const files = (await readdir3(dir)).filter((file) => file.endsWith(".md")).sort();
     for (const file of files) {
-      const path = join6(dir, file);
+      const path = join7(dir, file);
       try {
-        const profile = parseProfile(await readFile4(path, "utf8"), path, source);
+        const profile = parseProfile(await readFile5(path, "utf8"), path, source);
         profiles.set(profile.name, profile);
       } catch (error2) {
         errors.push(`${path}: ${error2 instanceof Error ? error2.message : String(error2)}`);
@@ -25816,11 +26408,12 @@ async function loadProfiles(dirs) {
 }
 
 // src/bridge/spec.ts
-function defaultCwd() {
-  return process.env.CLAUDE_PROJECT_DIR || process.cwd();
+function defaultCwd(projectDir) {
+  return projectDir || process.env.CLAUDE_PROJECT_DIR || process.cwd();
 }
-function resolveCwd(input) {
-  const cwd = input ? isAbsolute2(input) ? input : resolve3(defaultCwd(), input) : defaultCwd();
+function resolveCwd(input, projectDir) {
+  const base = defaultCwd(projectDir);
+  const cwd = input ? isAbsolute2(input) ? input : resolve3(base, input) : base;
   let isDir = false;
   try {
     isDir = statSync(cwd).isDirectory();
@@ -25829,40 +26422,40 @@ function resolveCwd(input) {
   if (!isDir) throw new Error(`cwd is not a directory: ${cwd}`);
   return cwd;
 }
-async function profilesFor(config3, cwd) {
+async function profilesFor(config2, cwd) {
   const dirs = [
-    { dir: config3.builtinProfilesDir, source: "builtin" },
-    { dir: config3.userProfilesDir, source: "user" }
+    { dir: config2.builtinProfilesDir, source: "builtin" },
+    { dir: config2.userProfilesDir, source: "user" }
   ];
-  if (config3.projectProfiles) {
+  if (config2.projectProfiles) {
     const root = await repoRootOf(cwd) ?? cwd;
-    dirs.push({ dir: join7(root, ".pi-delegate", "profiles"), source: "project" });
+    dirs.push({ dir: join8(root, ".pi-delegate", "profiles"), source: "project" });
   }
   return loadProfiles(dirs);
 }
-async function buildSpec(args, config3) {
-  const cwd = resolveCwd(args.cwd);
+async function buildSpec(args, config2, projectDir) {
+  const cwd = resolveCwd(args.cwd, projectDir);
   const notes = [];
   let profile;
   if (args.profile) {
-    const { profiles } = await profilesFor(config3, cwd);
+    const { profiles } = await profilesFor(config2, cwd);
     profile = profiles.get(args.profile);
     if (!profile) {
       const names = [...profiles.keys()].sort().join(", ") || "none";
       throw new Error(`unknown profile "${args.profile}". Available: ${names}`);
     }
   }
-  const tools = args.tools ?? profile?.tools ?? config3.defaultTools;
+  const tools = args.tools ?? profile?.tools ?? config2.defaultTools;
   const writable = canWrite(tools);
   const repo = await repoRootOf(cwd);
   let isolation = args.isolation ?? profile?.isolation ?? "none";
-  if (args.isolation === void 0 && profile?.isolation === void 0 && writable && config3.writeIsolation !== "off") {
+  if (args.isolation === void 0 && profile?.isolation === void 0 && writable && config2.writeIsolation !== "off") {
     if (repo) isolation = "worktree";
     else notes.push("cwd is not in a git repository, so this write-capable job changes files in place.");
   }
   if (isolation === "worktree" && !repo)
     throw new Error(`isolation "worktree" needs cwd inside a git repository: ${cwd}`);
-  if (writable && isolation === "none" && config3.writeIsolation === "require") {
+  if (writable && isolation === "none" && config2.writeIsolation === "require") {
     throw new Error(
       'this job can edit files, and PI_DELEGATE_WRITE_ISOLATION=require: use isolation "worktree" in a git repository'
     );
@@ -25870,22 +26463,33 @@ async function buildSpec(args, config3) {
   let forkSession;
   if (args.fork_session) {
     forkSession = resolve3(cwd, args.fork_session);
-    if (!existsSync6(forkSession)) throw new Error(`fork_session file not found: ${forkSession}`);
+    if (!existsSync7(forkSession)) throw new Error(`fork_session file not found: ${forkSession}`);
   }
   const systemPrompt = [profile?.prompt, args.system_prompt].filter((part) => part?.trim()).join("\n\n");
+  const timeoutS = args.timeout_s ?? profile?.timeoutS ?? config2.defaultTimeoutS;
+  const autopilot2 = startAutopilot({
+    task: args.task,
+    maxRounds: args.max_rounds,
+    roundTimeoutS: timeoutS,
+    totalTimeoutS: args.total_timeout_s,
+    freshContext: args.fresh_context,
+    maxTurns: args.max_turns ?? profile?.maxTurns,
+    maxCostUsd: args.max_cost_usd ?? profile?.maxCostUsd
+  });
   const spec = {
     task: args.task,
     cwd,
     name: args.name,
     profile: profile?.name,
-    model: args.model ?? profile?.model ?? config3.defaultModel,
+    model: args.model ?? profile?.model ?? config2.defaultModel,
     thinking: args.thinking ?? profile?.thinking,
     tools,
     extensions: profile?.extensions,
     systemPrompt: systemPrompt || void 0,
-    timeoutS: args.timeout_s ?? profile?.timeoutS ?? config3.defaultTimeoutS,
+    timeoutS: autopilot2 ? Math.min(timeoutS, Math.ceil((autopilot2.deadline - Date.now()) / 1e3)) : timeoutS,
     maxTurns: args.max_turns ?? profile?.maxTurns,
     maxCostUsd: args.max_cost_usd ?? profile?.maxCostUsd,
+    autopilot: autopilot2,
     isolation,
     includeUncommitted: args.include_uncommitted ?? true,
     forkSession
@@ -25893,36 +26497,853 @@ async function buildSpec(args, config3) {
   return { spec, notes };
 }
 
-// src/bridge/index.ts
-var VERSION = "0.3.0";
-var config2 = loadConfig();
-mkdirSync(config2.home, { recursive: true });
-var logFile = join8(config2.home, "bridge.log");
-function log(message2) {
-  try {
-    appendFileSync(logFile, `${(/* @__PURE__ */ new Date()).toISOString()} [${process.pid}] ${message2}
-`);
-  } catch {
+// src/bridge/team.ts
+import { randomBytes as randomBytes2 } from "node:crypto";
+import { existsSync as existsSync8 } from "node:fs";
+import { mkdir as mkdir4, readdir as readdir4, readFile as readFile6, rm as rm3, writeFile as writeFile4 } from "node:fs/promises";
+import { basename as basename3, join as join9, relative as relative3 } from "node:path";
+var TEAM_ID = /^team-[a-z0-9]{6,}$/;
+var MEMBER_NAME = /^[a-z][a-z0-9-]{0,23}$/;
+var DEFAULT_MEMBER_TOOLS = ["read", "bash", "edit", "write", "grep", "find", "ls"];
+var LOG_LIMIT = 300;
+var MAX_TASKS = 200;
+var MESSAGE_LIMIT = 500;
+function oneLine2(text2, max) {
+  const flat = text2.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}\u2026` : flat;
+}
+var TeamManager = class {
+  config;
+  log;
+  manager;
+  worktrees;
+  socketPath;
+  teams = /* @__PURE__ */ new Map();
+  listeners = /* @__PURE__ */ new Map();
+  deadlineTimers = /* @__PURE__ */ new Map();
+  attentionListeners = /* @__PURE__ */ new Set();
+  persistChains = /* @__PURE__ */ new Map();
+  constructor(config2, log, manager, socketPath) {
+    this.config = config2;
+    this.log = log;
+    this.manager = manager;
+    this.worktrees = manager.worktrees;
+    this.socketPath = socketPath;
+    manager.teamHook = (job) => this.onJobFinished(job);
   }
+  /** Notified when a team needs the lead: completed, stalled, stopped, message or question for the lead. */
+  onAttention(listener) {
+    this.attentionListeners.add(listener);
+    return () => this.attentionListeners.delete(listener);
+  }
+  get activeCount() {
+    return [...this.teams.values()].filter((team) => team.status === "active").length;
+  }
+  // ---------------------------------------------------------------------------
+  // Lifecycle
+  async create(input, owner) {
+    const top = await repoRootOf(input.cwd);
+    if (!top) throw new Error(`a team needs cwd inside a git repository: ${input.cwd}`);
+    if (input.members.length === 0) throw new Error("a team needs at least one member");
+    const names = /* @__PURE__ */ new Set();
+    for (const member of input.members) {
+      if (!MEMBER_NAME.test(member.name) || member.name === "integration" || member.name === "lead" || member.name === "all") {
+        throw new Error(
+          `invalid member name "${member.name}" (lowercase letters, digits, dashes; not lead, all, or integration)`
+        );
+      }
+      if (names.has(member.name)) throw new Error(`duplicate member name "${member.name}"`);
+      names.add(member.name);
+    }
+    const { profiles } = await profilesFor(this.config, input.cwd);
+    const resolved = input.members.map((member) => {
+      const profile = member.profile ? profiles.get(member.profile) : void 0;
+      if (member.profile && !profile) {
+        throw new Error(
+          `unknown profile "${member.profile}" for ${member.name}. Available: ${[...profiles.keys()].sort().join(", ")}`
+        );
+      }
+      const tools = member.tools ?? profile?.tools ?? DEFAULT_MEMBER_TOOLS;
+      const prompt = [profile?.prompt, member.instructions].filter((part) => part?.trim()).join("\n\n");
+      return { member, profile, tools, prompt };
+    });
+    const id = this.newId();
+    const subdir = relative3(real(top), real(input.cwd));
+    const prefix = `pi-team/${id}`;
+    const integrationPath = join9(this.config.worktreesDir, `${basename3(top)}-${id}`);
+    const now = Date.now();
+    const team = await this.worktrees.withRepoLock(top, async () => {
+      const integration = await this.worktrees.prepare({
+        top,
+        path: integrationPath,
+        branch: `${prefix}/integration`,
+        subdir,
+        includeUncommitted: input.includeUncommitted
+      });
+      const members2 = [];
+      for (const { member, profile, tools, prompt } of resolved) {
+        const path = join9(this.config.worktreesDir, `${basename3(top)}-${id}-${member.name}`);
+        const branch = `${prefix}/${member.name}`;
+        const prepared = await this.worktrees.prepare({
+          top,
+          path,
+          branch,
+          subdir,
+          from: integration.base,
+          includeUncommitted: false
+        });
+        for (const failed of prepared.deps.failed) this.log(`team ${id}: ${member.name}: could not clone ${failed}`);
+        members2.push({
+          name: member.name,
+          profile: profile?.name,
+          model: member.model ?? profile?.model,
+          thinking: member.thinking ?? profile?.thinking,
+          tools,
+          systemPrompt: prompt || void 0,
+          writable: canWrite(tools),
+          worktree: path,
+          branch,
+          status: "idle",
+          jobs: [],
+          spentUsd: 0,
+          token: randomBytes2(18).toString("base64url"),
+          inbox: []
+        });
+      }
+      const record2 = {
+        id,
+        goal: input.goal,
+        name: input.name,
+        cwd: input.cwd,
+        repoRoot: top,
+        subdir,
+        status: "active",
+        owner,
+        branch: `${prefix}/integration`,
+        worktree: integrationPath,
+        base: integration.base,
+        head: integration.base,
+        members: members2,
+        tasks: [],
+        messages: [],
+        settings: {
+          taskTimeoutS: input.taskTimeoutS,
+          deadline: now + input.totalTimeoutS * 1e3,
+          maxCostUsd: input.maxCostUsd,
+          maxAttempts: input.maxAttempts,
+          freshPerTask: input.freshPerTask
+        },
+        spentUsd: 0,
+        log: [],
+        createdAt: now,
+        updatedAt: now
+      };
+      return record2;
+    });
+    this.teams.set(id, team);
+    this.addLog(
+      team,
+      `created with ${team.members.map((m) => `${m.name}${m.profile ? ` (${m.profile})` : ""}`).join(", ")}`
+    );
+    if (input.plan && (input.tasks?.length ?? 0) === 0) {
+      const planner = input.planner ?? team.members[0]?.name;
+      this.addTaskRecords(team, "lead", [
+        {
+          title: "Plan the work",
+          description: "Break the team goal into concrete tasks on the task board with team_add_task: one coherent change or investigation per task, a clear done condition, depends_on where order matters, and an assignee (member name or profile) when a task needs a particular role. Do not do the work yourself. Report the plan in your summary.",
+          assignee: planner
+        }
+      ]);
+    }
+    if (input.tasks?.length) this.addTaskRecords(team, "lead", input.tasks);
+    this.armDeadline(team);
+    await this.persist(team);
+    await this.schedule(team);
+    return team;
+  }
+  async get(id) {
+    const live = this.teams.get(id);
+    if (live) return live;
+    if (!TEAM_ID.test(id)) return void 0;
+    try {
+      return JSON.parse(await readFile6(join9(this.config.teamsDir, id, "team.json"), "utf8"));
+    } catch {
+      return void 0;
+    }
+  }
+  async list() {
+    const byId = new Map(this.teams);
+    if (existsSync8(this.config.teamsDir)) {
+      for (const id of await readdir4(this.config.teamsDir)) {
+        if (byId.has(id) || !TEAM_ID.test(id)) continue;
+        const team = await this.get(id);
+        if (team) byId.set(id, team);
+      }
+    }
+    return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
+  }
+  /** A team this host can change (loaded into memory, owned by this host). */
+  async mutable(id) {
+    const live = this.teams.get(id);
+    if (live) return live;
+    const stored = await this.get(id);
+    if (!stored) throw new Error(`unknown team: ${id}`);
+    if (stored.owner.hostPid !== process.pid && processAlive(stored.owner.hostPid)) {
+      throw new Error(`team ${id} is run by another pi-delegate process (pid ${stored.owner.hostPid})`);
+    }
+    this.teams.set(id, stored);
+    return stored;
+  }
+  async addTasks(id, tasks, by = "lead") {
+    const team = await this.mutable(id);
+    const added = this.addTaskRecords(team, by, tasks);
+    if (team.status === "completed") this.setStatus(team, "active", "new tasks were added");
+    await this.persist(team);
+    await this.schedule(team);
+    return added;
+  }
+  async updateTasks(id, updates) {
+    const team = await this.mutable(id);
+    for (const update of updates) {
+      const task = team.tasks.find((t) => t.id === update.id);
+      if (!task) throw new Error(`unknown task ${update.id}`);
+      if (update.assignee !== void 0) {
+        if (update.assignee !== null) this.checkAssignee(team, update.assignee);
+        task.assignee = update.assignee ?? void 0;
+      }
+      if (update.description !== void 0) task.description = update.description;
+      if (update.note) task.notes.push({ at: Date.now(), by: "lead", text: update.note });
+      if (update.status) {
+        if (task.status === "in_progress" && update.status !== "cancelled") {
+          throw new Error(`task ${task.id} is in progress; cancel it or wait`);
+        }
+        if (task.status === "in_progress") await this.abortTaskJob(team, task, "the lead cancelled the task");
+        task.status = update.status;
+        if (update.status === "pending") task.attempts = 0;
+      }
+      task.updatedAt = Date.now();
+      this.addLog(team, `lead updated ${task.id}${update.status ? ` \u2192 ${update.status}` : ""}`);
+    }
+    if (team.status === "completed") this.setStatus(team, "active", "tasks were reopened");
+    await this.persist(team);
+    await this.schedule(team);
+  }
+  /** Deliver a message. Working members get it at once (steer); idle ones at their next round, or now with wake. */
+  async message(id, from, to, text2, options = {}) {
+    const team = await this.mutable(id);
+    if (to !== "lead" && to !== "all" && !team.members.some((m) => m.name === to)) {
+      throw new Error(
+        `unknown recipient "${to}" (lead, all, or a member: ${team.members.map((m) => m.name).join(", ")})`
+      );
+    }
+    const message2 = { id: `m${team.messages.length + 1}`, from, to, text: text2, at: Date.now() };
+    team.messages.push(message2);
+    if (team.messages.length > MESSAGE_LIMIT) team.messages.splice(0, team.messages.length - MESSAGE_LIMIT);
+    const outcomes = [];
+    if (to === "lead") {
+      outcomes.push("stored for the lead");
+      this.attention(team, `message from ${from}: ${oneLine2(text2, 120)}`);
+    } else {
+      const recipients = team.members.filter((m) => to === "all" ? m.name !== from : m.name === to);
+      for (const member of recipients) outcomes.push(await this.deliver(team, member, message2, options));
+    }
+    this.addLog(team, `${from} \u2192 ${to}: ${oneLine2(text2, 100)}`);
+    await this.persist(team);
+    this.changed(team);
+    return outcomes.join("; ");
+  }
+  async stop(id, reason, now) {
+    const team = await this.mutable(id);
+    if (team.status === "stopped") return team;
+    this.setStatus(team, "stopped", reason);
+    clearTimeout(this.deadlineTimers.get(team.id));
+    if (now) {
+      for (const member of team.members) {
+        if (member.currentJob) await this.manager.abort(member.currentJob, `team stopped: ${reason}`);
+      }
+    }
+    for (const member of team.members) if (!member.currentJob) member.status = "stopped";
+    await this.persist(team);
+    this.attention(team, `stopped: ${reason}`);
+    return team;
+  }
+  async resume(id, owner, extraTimeS) {
+    const team = await this.mutable(id);
+    if (team.merged) throw new Error(`team ${id} was already ${team.merged}`);
+    team.owner = owner;
+    if (extraTimeS) team.settings.deadline = Math.max(team.settings.deadline, Date.now()) + extraTimeS * 1e3;
+    if (Date.now() >= team.settings.deadline) throw new Error(`team ${id} is past its time limit; pass extra_time_s`);
+    for (const member of team.members) if (!member.currentJob) member.status = "idle";
+    this.setStatus(team, "active", "resumed by the lead");
+    this.armDeadline(team);
+    await this.persist(team);
+    await this.schedule(team);
+    return team;
+  }
+  /** Apply, keep, or discard the team's integration branch; removes all team worktrees. */
+  async merge(id, action) {
+    const team = await this.mutable(id);
+    if (team.merged) throw new Error(`team ${id} was already ${team.merged}`);
+    const working = team.members.filter((m) => m.currentJob);
+    if (working.length > 0) {
+      throw new Error(`members are still working (${working.map((m) => m.name).join(", ")}); stop the team or wait`);
+    }
+    const record2 = {
+      rootId: team.id,
+      repoRoot: team.repoRoot,
+      path: team.worktree,
+      branch: team.branch,
+      base: team.base,
+      origin: team.base,
+      subdir: team.subdir,
+      deps: { mode: "none", dirs: [], failed: [] },
+      status: "active",
+      head: team.head,
+      changes: await summarize(team.repoRoot, team.base, team.head),
+      snapshot: { trackedChanges: false, untrackedFiles: 0, skipped: [] },
+      createdAt: team.createdAt,
+      updatedAt: Date.now()
+    };
+    let apply;
+    let message2;
+    if (action === "apply") {
+      apply = await this.worktrees.apply(record2);
+      message2 = apply.message;
+      if (apply.outcome === "failed") return { team, action, apply, message: message2 };
+      team.merged = apply.outcome === "conflicts" ? "kept" : "applied";
+    } else {
+      await this.worktrees.remove(record2, action === "keep_branch", action === "keep_branch" ? "kept" : "discarded");
+      team.merged = action === "keep_branch" ? "kept" : "discarded";
+      message2 = action === "keep_branch" ? `Kept branch ${team.branch}; merge it with git, or delete it with: git branch -D ${team.branch}` : `Discarded the team's work and branches.`;
+    }
+    await this.removeMemberWorktrees(team);
+    if (team.merged === "discarded" || team.merged === "applied") {
+      await git(team.repoRoot, ["branch", "-D", team.branch], { allowFail: true });
+    }
+    if (team.status === "active") this.setStatus(team, "completed", `work ${team.merged}`);
+    clearTimeout(this.deadlineTimers.get(team.id));
+    await this.persist(team);
+    return { team, action, apply, message: message2 };
+  }
+  /** Resolves when something worth reporting changes in the team, or after the timeout. */
+  waitForChange(id, timeoutMs, signal) {
+    return new Promise((resolve4) => {
+      const listeners = this.listeners.get(id) ?? /* @__PURE__ */ new Set();
+      this.listeners.set(id, listeners);
+      const finish = (changed) => {
+        clearTimeout(timer);
+        listeners.delete(onChange);
+        signal?.removeEventListener("abort", onAbort);
+        resolve4(changed);
+      };
+      const onChange = () => finish(true);
+      const onAbort = () => finish(false);
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      listeners.add(onChange);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+  /** Mark these messages to the lead as seen (after a status report showed them). */
+  async markSeen(team, ids) {
+    let changed = false;
+    for (const message2 of team.messages) {
+      if (message2.to === "lead" && !message2.seen && ids.includes(message2.id)) {
+        message2.seen = true;
+        changed = true;
+      }
+    }
+    if (changed && this.teams.has(team.id)) await this.persist(team);
+  }
+  /** Teams whose host died: pause them so the lead can resume. */
+  async recoverInterrupted() {
+    const recovered = [];
+    for (const team of await this.list()) {
+      if (team.status !== "active" || this.teams.has(team.id) || processAlive(team.owner.hostPid)) continue;
+      for (const member of team.members) {
+        if (member.currentTask) {
+          const task = team.tasks.find((t) => t.id === member.currentTask);
+          if (task?.status === "in_progress") {
+            task.status = "pending";
+            task.notes.push({
+              at: Date.now(),
+              by: "pi-delegate",
+              text: "interrupted when pi-delegate stopped; work so far is in the member's worktree"
+            });
+          }
+        }
+        member.currentJob = void 0;
+        member.currentTask = void 0;
+        member.status = "idle";
+      }
+      team.status = "paused";
+      team.statusReason = "pi-delegate stopped while the team was working (crash, reboot, or daemon exit); resume it with pi_team_resume";
+      team.updatedAt = Date.now();
+      await mkdir4(join9(this.config.teamsDir, team.id), { recursive: true });
+      await writeFile4(join9(this.config.teamsDir, team.id, "team.json"), `${JSON.stringify(team, null, 2)}
+`);
+      recovered.push(team.id);
+    }
+    return recovered;
+  }
+  // ---------------------------------------------------------------------------
+  // Member operations (from the pi extension over the socket)
+  async memberOp(teamId, memberName, token, op, args) {
+    const team = this.teams.get(teamId);
+    const member = team?.members.find((m) => m.name === memberName);
+    if (!team || !member || member.token !== token) throw new Error("not a member of an active team");
+    switch (op) {
+      case "board":
+        return formatBoard(team, member.name);
+      case "add_task": {
+        const [task] = await this.addTasks(
+          team.id,
+          [
+            {
+              title: String(args.title ?? ""),
+              description: typeof args.description === "string" ? args.description : "",
+              depends_on: Array.isArray(args.depends_on) ? args.depends_on.map(String) : [],
+              assignee: typeof args.assignee === "string" && args.assignee ? args.assignee : void 0
+            }
+          ],
+          member.name
+        );
+        return `Added ${task?.id}: ${task?.title}`;
+      }
+      case "send": {
+        const outcome = await this.message(team.id, member.name, String(args.to ?? "lead"), String(args.message ?? ""));
+        return `Sent (${outcome}).`;
+      }
+      case "note": {
+        const task = team.tasks.find((t) => t.id === args.task_id);
+        if (!task) throw new Error(`unknown task ${String(args.task_id)}`);
+        task.notes.push({ at: Date.now(), by: member.name, text: String(args.note ?? "") });
+        task.updatedAt = Date.now();
+        await this.persist(team);
+        this.changed(team);
+        return `Noted on ${task.id}.`;
+      }
+      default:
+        throw new Error(`unknown team operation ${op}`);
+    }
+  }
+  // ---------------------------------------------------------------------------
+  // Scheduling
+  async schedule(team) {
+    if (team.status !== "active") return;
+    if (Date.now() >= team.settings.deadline) {
+      await this.stop(team.id, "reached the time limit", true);
+      return;
+    }
+    if (team.settings.maxCostUsd !== void 0 && team.spentUsd >= team.settings.maxCostUsd) {
+      await this.stop(team.id, `reached the cost limit ($${team.spentUsd.toFixed(2)})`, false);
+      return;
+    }
+    for (const member of team.members) {
+      if (member.currentJob || member.status === "stopped") continue;
+      const task = this.pickTask(team, member);
+      if (task) await this.startRound(team, member, task);
+      else if (member.inbox.length > 0 && member.inbox.some((text2) => text2.startsWith("[wake]"))) {
+        await this.startRound(team, member, void 0);
+      }
+    }
+    const working = team.members.some((m) => m.currentJob);
+    if (working) return;
+    const open2 = team.tasks.filter((t) => t.status !== "done" && t.status !== "cancelled");
+    if (team.tasks.length > 0 && open2.length === 0) {
+      this.setStatus(team, "completed", "all tasks are done");
+      await this.persist(team);
+      this.attention(team, "all tasks are done; review the team branch and pi_team_merge");
+    } else if (open2.length > 0) {
+      const reason = `stalled: ${open2.length} open task(s) but nobody can take one (${open2.slice(0, 5).map(
+        (t) => `${t.id} ${t.status}${t.dependsOn.length ? ` after ${t.dependsOn.join(",")}` : ""}${t.assignee ? ` for ${t.assignee}` : ""}`
+      ).join("; ")})`;
+      if (team.statusReason !== reason) {
+        team.statusReason = reason;
+        this.addLog(team, reason);
+        await this.persist(team);
+        this.attention(team, reason);
+      }
+    }
+  }
+  pickTask(team, member) {
+    const done = new Set(team.tasks.filter((t) => t.status === "done").map((t) => t.id));
+    const runnable = team.tasks.filter((t) => t.status === "pending" && t.dependsOn.every((dep) => done.has(dep)));
+    return runnable.find((t) => t.assignee === member.name) ?? runnable.find((t) => !t.assignee && t.owner === member.name && t.attempts > 0) ?? runnable.find((t) => member.profile !== void 0 && t.assignee === member.profile) ?? (member.writable ? runnable.find((t) => !t.assignee) : void 0);
+  }
+  async startRound(team, member, task) {
+    let conflicts = [];
+    try {
+      conflicts = await this.syncMember(team, member);
+    } catch (error2) {
+      this.addLog(team, `${member.name}: could not update the worktree: ${String(error2)}`);
+    }
+    const inbox = member.inbox.map((text2) => text2.replace(/^\[wake\] /, ""));
+    member.inbox = [];
+    if (task) {
+      task.status = "in_progress";
+      task.owner = member.name;
+      task.updatedAt = Date.now();
+    }
+    const remainingS = Math.floor((team.settings.deadline - Date.now()) / 1e3);
+    const gitDir = await gitPathOf(member.worktree, "--git-dir");
+    const common = await gitPathOf(member.worktree, "--git-common-dir");
+    const spec = {
+      task: task ? taskPrompt(team, member, task, conflicts, inbox) : messagePrompt(team, member, inbox),
+      cwd: join9(member.worktree, team.subdir),
+      name: `${team.name ?? team.id} \xB7 ${member.name}${task ? ` \xB7 ${task.id}` : " \xB7 messages"}`,
+      profile: member.profile,
+      model: member.model,
+      thinking: member.thinking,
+      tools: member.tools,
+      systemPrompt: member.systemPrompt,
+      timeoutS: Math.max(60, Math.min(team.settings.taskTimeoutS, remainingS)),
+      maxCostUsd: team.settings.maxCostUsd !== void 0 ? Math.max(0.01, team.settings.maxCostUsd - team.spentUsd) : void 0,
+      isolation: "none",
+      includeUncommitted: false,
+      resumeSession: team.settings.freshPerTask || !member.sessionFile || !existsSync8(member.sessionFile) ? void 0 : member.sessionFile,
+      team: {
+        teamId: team.id,
+        member: member.name,
+        taskId: task?.id,
+        writeRoots: member.writable ? [member.worktree] : [],
+        extraWritable: member.writable ? [
+          gitDir,
+          common && join9(common, "objects"),
+          common && join9(common, "refs", "heads", "pi-team", team.id),
+          common && join9(common, "logs", "refs", "heads", "pi-team", team.id)
+        ].filter((path) => Boolean(path)) : [],
+        socket: this.socketPath,
+        token: member.token
+      }
+    };
+    const job = await this.manager.create(spec, team.owner);
+    member.currentJob = job.id;
+    member.currentTask = task?.id;
+    member.status = "working";
+    member.jobs.push(job.id);
+    job.onChange(() => {
+      if (job.hasPendingInput)
+        this.attention(team, `${member.name} (${job.id}) asks a question; answer with pi_respond`);
+    });
+    this.addLog(
+      team,
+      `${member.name} started ${task ? `${task.id} ${oneLine2(task.title, 60)}` : "a message round"} (${job.id})`
+    );
+    await this.persist(team);
+    this.changed(team);
+  }
+  /** Bring the member's branch up to date with the integration branch. Returns files left in conflict. */
+  async syncMember(team, member) {
+    return this.worktrees.withRepoLock(team.repoRoot, async () => {
+      if (!member.writable) {
+        await git(member.worktree, ["reset", "--quiet", "--hard", team.head]);
+        return [];
+      }
+      await this.commitMember(team, member, "work in progress");
+      const merged = await git(member.worktree, ["merge", "--quiet", "--no-edit", team.branch], { allowFail: true });
+      if (merged.code === 0) return [];
+      const unmerged = (await gitText(member.worktree, ["diff", "--name-only", "--diff-filter=U"])).split("\n").filter(Boolean);
+      if (unmerged.length === 0) await git(member.worktree, ["merge", "--abort"], { allowFail: true });
+      return unmerged;
+    });
+  }
+  async commitMember(team, member, message2) {
+    await git(member.worktree, ["add", "-A"]);
+    const staged = await git(member.worktree, ["diff", "--cached", "--quiet"], { allowFail: true });
+    if (staged.code === 0) return false;
+    await git(member.worktree, ["commit", "--quiet", "--no-verify", "-m", `${team.id} ${member.name}: ${message2}`]);
+    return true;
+  }
+  /** Merge the member's branch into the integration branch. Returns conflicting files, or [] on success. */
+  async integrate(team, member, task) {
+    return this.worktrees.withRepoLock(team.repoRoot, async () => {
+      await this.commitMember(team, member, `${task.id} ${oneLine2(task.title, 60)}`);
+      const before = team.head;
+      const merged = await git(
+        team.worktree,
+        [
+          "merge",
+          "--no-ff",
+          "--no-edit",
+          "-m",
+          `${task.id} ${oneLine2(task.title, 60)} (${member.name})`,
+          member.branch
+        ],
+        { allowFail: true }
+      );
+      if (merged.code !== 0) {
+        const unmerged = (await gitText(team.worktree, ["diff", "--name-only", "--diff-filter=U"])).split("\n").filter(Boolean);
+        await git(team.worktree, ["merge", "--abort"], { allowFail: true });
+        return { conflicts: unmerged.length ? unmerged : ["(merge failed)"], files: [] };
+      }
+      team.head = await gitText(team.worktree, ["rev-parse", "HEAD"]);
+      const files = before === team.head ? [] : (await gitText(team.worktree, ["diff", "--name-only", before, team.head])).split("\n").filter(Boolean);
+      return { conflicts: [], files };
+    });
+  }
+  async onJobFinished(job) {
+    const s = job.snapshot();
+    const info = s.spec.team;
+    if (!info) return;
+    const team = this.teams.get(info.teamId) ?? await this.mutable(info.teamId).catch(() => void 0);
+    const member = team?.members.find((m) => m.name === info.member);
+    if (!team || !member) return;
+    member.currentJob = void 0;
+    member.currentTask = void 0;
+    member.status = team.status === "active" ? "idle" : "stopped";
+    if (s.sessionFile) member.sessionFile = s.sessionFile;
+    member.spentUsd += s.usage.costUsd;
+    team.spentUsd += s.usage.costUsd;
+    const task = info.taskId ? team.tasks.find((t) => t.id === info.taskId) : void 0;
+    if (task && task.status === "in_progress") {
+      const report = s.report;
+      let conflicts = [];
+      let files = [];
+      if (member.writable && s.state === "succeeded") {
+        try {
+          ({ conflicts, files } = await this.integrate(team, member, task));
+        } catch (error2) {
+          conflicts = [`(${String(error2)})`];
+        }
+      }
+      const failed = s.state !== "succeeded";
+      const outcome = failed ? "pending" : conflicts.length > 0 ? "pending" : report?.status === "done" ? "done" : report?.status === "blocked" ? "blocked" : "pending";
+      task.result = {
+        status: failed ? "failed" : report?.status ?? "partial",
+        summary: report?.summary ?? s.error ?? s.stopReason ?? s.lastAssistantText?.slice(0, 500) ?? "",
+        jobId: s.id,
+        at: Date.now(),
+        files
+      };
+      if (outcome === "pending") {
+        task.attempts += 1;
+        const why = failed ? `attempt ${task.attempts} ${s.state}${s.stopReason ? ` (${s.stopReason})` : s.error ? ` (${oneLine2(s.error, 160)})` : ""}` : conflicts.length > 0 ? `merging into the team branch conflicted in ${conflicts.join(", ")}; resolve on the next attempt` : `attempt ${task.attempts} partial${report?.next_steps?.length ? `; next: ${report.next_steps.join("; ")}` : ""}`;
+        task.notes.push({ at: Date.now(), by: "pi-delegate", text: why });
+        task.status = task.attempts >= team.settings.maxAttempts ? "blocked" : "pending";
+        if (task.status === "blocked") this.attention(team, `${task.id} is blocked after ${task.attempts} attempts`);
+      } else {
+        task.status = outcome;
+        if (outcome === "blocked") {
+          const questions = report?.open_questions?.length ? ` Questions: ${report.open_questions.join(" ")}` : "";
+          await this.message(
+            team.id,
+            member.name,
+            "lead",
+            `${task.id} is blocked: ${report?.summary ?? ""}${questions}`
+          );
+        }
+      }
+      task.updatedAt = Date.now();
+      this.addLog(
+        team,
+        `${member.name} finished ${task.id}: ${task.status}${files.length ? ` (${files.length} files merged)` : ""}`
+      );
+    } else if (!task) {
+      this.addLog(team, `${member.name} finished a message round (${s.state})`);
+    }
+    await this.persist(team);
+    this.changed(team);
+    if (team.status === "active") await this.schedule(team);
+  }
+  // ---------------------------------------------------------------------------
+  // Helpers
+  addTaskRecords(team, by, inputs) {
+    const added = [];
+    if (team.tasks.length + inputs.length > MAX_TASKS) {
+      throw new Error(
+        `the team already has ${team.tasks.length} tasks (limit ${MAX_TASKS}); finish or cancel some first`
+      );
+    }
+    for (const input of inputs) {
+      if (!input.title?.trim()) throw new Error("a task needs a title");
+      if (input.assignee) this.checkAssignee(team, input.assignee);
+      const id = `T${team.tasks.length + 1}`;
+      for (const dep of input.depends_on ?? []) {
+        if (!team.tasks.some((t) => t.id === dep) && !added.some((t) => t.id === dep))
+          throw new Error(`unknown dependency ${dep} for "${input.title}"`);
+      }
+      const task = {
+        id,
+        title: input.title.trim(),
+        description: input.description?.trim() ?? "",
+        status: "pending",
+        assignee: input.assignee,
+        dependsOn: input.depends_on ?? [],
+        createdBy: by,
+        attempts: 0,
+        notes: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+      team.tasks.push(task);
+      added.push(task);
+      this.addLog(team, `${by} added ${id}: ${oneLine2(task.title, 80)}`);
+    }
+    team.statusReason = team.status === "active" ? void 0 : team.statusReason;
+    return added;
+  }
+  checkAssignee(team, assignee) {
+    if (!team.members.some((m) => m.name === assignee || m.profile === assignee)) {
+      throw new Error(`assignee "${assignee}" is neither a member nor a member's profile`);
+    }
+  }
+  async deliver(team, member, message2, options) {
+    const text2 = `Message from ${message2.from}: ${message2.text}`;
+    const job = member.currentJob ? this.manager.get(member.currentJob) : void 0;
+    if (job && !job.isTerminal) {
+      try {
+        await job.steer(text2, options.interrupt ?? false);
+        return `delivered to ${member.name} now`;
+      } catch {
+      }
+    }
+    member.inbox.push(options.wake ? `[wake] ${text2}` : text2);
+    if (options.wake && team.status === "completed" && !team.merged)
+      this.setStatus(team, "active", `${member.name} was woken by a message`);
+    if (options.wake && team.status === "active") {
+      await this.schedule(team);
+      return `${member.name} was woken to read it`;
+    }
+    return `queued for ${member.name}'s next task`;
+  }
+  async abortTaskJob(team, task, reason) {
+    const member = team.members.find((m) => m.currentTask === task.id);
+    if (member?.currentJob) await this.manager.abort(member.currentJob, reason);
+  }
+  async removeMemberWorktrees(team) {
+    for (const member of team.members) {
+      await git(team.repoRoot, ["worktree", "remove", "--force", member.worktree], { allowFail: true });
+      if (existsSync8(member.worktree)) await rm3(member.worktree, { recursive: true, force: true });
+      await git(team.repoRoot, ["branch", "-D", member.branch], { allowFail: true });
+    }
+    await git(team.repoRoot, ["worktree", "prune"], { allowFail: true });
+  }
+  armDeadline(team) {
+    clearTimeout(this.deadlineTimers.get(team.id));
+    const delay = team.settings.deadline - Date.now();
+    if (delay <= 0) return;
+    const timer = setTimeout(
+      () => {
+        void this.stop(team.id, "reached the time limit", true).catch(() => {
+        });
+      },
+      Math.min(delay, 2 ** 31 - 1)
+    );
+    timer.unref();
+    this.deadlineTimers.set(team.id, timer);
+  }
+  setStatus(team, status, reason) {
+    team.status = status;
+    team.statusReason = reason;
+    this.addLog(team, `status ${status}: ${reason}`);
+  }
+  addLog(team, text2) {
+    team.log.push({ at: Date.now(), text: text2 });
+    if (team.log.length > LOG_LIMIT) team.log.splice(0, team.log.length - LOG_LIMIT);
+    team.updatedAt = Date.now();
+    this.log(`team ${team.id}: ${text2}`);
+  }
+  attention(team, reason) {
+    for (const listener of this.attentionListeners) listener(team, reason);
+    this.changed(team);
+  }
+  changed(team) {
+    for (const listener of [...this.listeners.get(team.id) ?? []]) listener();
+  }
+  persist(team) {
+    const data = `${JSON.stringify(team, null, 2)}
+`;
+    const dir = join9(this.config.teamsDir, team.id);
+    const chain = (this.persistChains.get(team.id) ?? Promise.resolve()).then(async () => {
+      await mkdir4(dir, { recursive: true });
+      await writeFile4(join9(dir, "team.json"), data);
+    }).catch((error2) => this.log(`team ${team.id}: persist failed: ${String(error2)}`));
+    this.persistChains.set(team.id, chain);
+    return chain;
+  }
+  newId() {
+    for (; ; ) {
+      const id = `team-${randomBytes2(4).readUInt32BE(0).toString(36).padStart(6, "0").slice(-6)}`;
+      if (!this.teams.has(id) && !existsSync8(join9(this.config.teamsDir, id))) return id;
+    }
+  }
+};
+async function gitPathOf(cwd, flag2) {
+  const result = await git(cwd, ["rev-parse", "--path-format=absolute", flag2], { allowFail: true }).catch(
+    () => void 0
+  );
+  return result?.code === 0 ? result.stdout.trim() : void 0;
 }
-var piVersion = {};
-var piVersionReady = checkPiVersion(config2.piBin, config2.scrubEnv).then((result) => {
-  piVersion = result;
-  log(result.problem ? `pi version check: ${result.problem}` : `pi ${result.version}`);
-});
-async function unsupported() {
-  if (process.platform === "win32") return "pi-delegate supports macOS and Linux; Windows is not supported.";
-  await piVersionReady;
-  return piVersion.problem && !piVersion.version ? piVersion.problem : void 0;
+function formatBoard(team, viewer) {
+  const lines = [`Team goal: ${team.goal}`, "", "Members:"];
+  for (const member of team.members) {
+    const doing = member.currentTask ? `working on ${member.currentTask}` : member.status;
+    lines.push(
+      `- ${member.name}${member.name === viewer ? " (you)" : ""}${member.profile ? ` [${member.profile}]` : ""}: ${doing}`
+    );
+  }
+  lines.push("", "Tasks:");
+  for (const task of team.tasks) {
+    const who = task.owner ? ` \xB7 ${task.owner}` : task.assignee ? ` \xB7 for ${task.assignee}` : "";
+    const deps = task.dependsOn.length ? ` \xB7 after ${task.dependsOn.join(", ")}` : "";
+    lines.push(`- ${task.id} [${task.status}]${who}${deps}: ${task.title}`);
+    if (task.result && task.status === "done") lines.push(`  result: ${oneLine2(task.result.summary, 200)}`);
+  }
+  const recent = team.messages.filter((m) => viewer === void 0 || m.to === viewer || m.to === "all" || m.from === viewer).slice(-8);
+  if (recent.length) {
+    lines.push("", "Recent messages:");
+    for (const message2 of recent) lines.push(`- ${message2.from} \u2192 ${message2.to}: ${oneLine2(message2.text, 200)}`);
+  }
+  return lines.join("\n");
 }
-function versionNotes() {
-  return piVersion.problem && piVersion.version ? [piVersion.problem] : [];
+function taskPrompt(team, member, task, conflicts, inbox) {
+  const lines = [`Team goal: ${team.goal}`, "", `Your task ${task.id}: ${task.title}`];
+  if (task.description) lines.push("", task.description);
+  const deps = task.dependsOn.map((id) => team.tasks.find((t) => t.id === id)).filter((t) => Boolean(t));
+  if (deps.length) {
+    lines.push("", "It builds on:");
+    for (const dep of deps)
+      lines.push(`- ${dep.id} ${dep.title} (${dep.owner ?? "?"}): ${oneLine2(dep.result?.summary ?? "", 400)}`);
+  }
+  if (task.notes.length) {
+    lines.push("", "Notes on this task:");
+    for (const note of task.notes.slice(-8)) lines.push(`- ${note.by}: ${note.text}`);
+  }
+  if (conflicts.length) {
+    lines.push(
+      "",
+      `\u26A0 Your worktree has merge conflicts with the latest team branch in: ${conflicts.join(", ")}. Resolve them first: edit the files, then git add and git commit. Then do the task.`
+    );
+  }
+  if (inbox.length) lines.push("", "Messages for you:", ...inbox.map((text2) => `- ${text2}`));
+  lines.push(
+    "",
+    member.writable ? "Your worktree already contains the team's merged work so far. Your changes are committed and merged into the team branch when you report." : "Your worktree shows the team's merged work so far. You cannot change files; report what you find.",
+    "",
+    "Current board:",
+    formatBoard(team, member.name),
+    "",
+    'When the task is complete, call report_result with status "done". Use "partial" with next_steps if more work on this task remains, "blocked" if you cannot proceed.'
+  );
+  return lines.join("\n");
 }
-var manager = new JobManager(config2, log, {
-  bridgePid: process.pid,
-  claudePid: process.ppid,
-  claudeSession: process.env.CLAUDE_CODE_SESSION_ID || void 0
-});
+function messagePrompt(team, member, inbox) {
+  return [
+    `Team goal: ${team.goal}`,
+    "",
+    "You have messages:",
+    ...inbox.map((text2) => `- ${text2}`),
+    "",
+    "Act on them: reply with team_send, add tasks with team_add_task, or leave notes with team_note. Do not start large work outside the task board.",
+    "",
+    "Current board:",
+    formatBoard(team, member.name),
+    "",
+    'Then call report_result with status "done" and a one-line summary of what you did.'
+  ].join("\n");
+}
+
+// src/bridge/service.ts
 function text(body) {
   return { content: [{ type: "text", text: body }] };
 }
@@ -25932,166 +27353,883 @@ function failure2(body) {
 function message(error2) {
   return error2 instanceof Error ? error2.message : String(error2);
 }
-async function waitWithProgress(job, timeoutMs, extra) {
-  const token = extra._meta?.progressToken;
-  if (token === void 0) return job.waitForAttention(timeoutMs, extra.signal);
-  let progress = 0;
-  let lastSent = 0;
-  const send = () => {
-    lastSent = Date.now();
-    progress += 1;
-    const snapshot = job.snapshot();
-    const status = snapshot.activity ? `${headerLine(snapshot)} \u2014 ${snapshot.activity}` : headerLine(snapshot);
-    extra.sendNotification({
-      method: "notifications/progress",
-      params: { progressToken: token, progress, message: status }
-    }).catch(() => {
-    });
-  };
-  const off = job.onChange(() => {
-    if (Date.now() - lastSent >= 3e3) send();
-  });
-  const heartbeat = setInterval(send, 15e3);
-  try {
-    return await job.waitForAttention(timeoutMs, extra.signal);
-  } finally {
-    off();
-    clearInterval(heartbeat);
+var Service = class {
+  config;
+  manager;
+  teams;
+  log;
+  notifier;
+  awake;
+  piVersion = {};
+  piVersionReady = Promise.resolve();
+  constructor(config2, log, socketPath) {
+    this.config = config2;
+    this.log = log;
+    this.manager = new JobManager(config2, log);
+    this.teams = new TeamManager(config2, log, this.manager, socketPath);
+    this.notifier = new Notifier(config2, log);
+    this.awake = new KeepAwake(config2);
   }
-}
-function statusText(job) {
-  const snapshot = job.snapshot();
-  return job.isTerminal ? formatResult(snapshot) : formatProgress(snapshot, manager.queuePosition(job));
-}
-async function startAndMaybeWait(job, waitS, extra, notes = []) {
-  const prefix = notes.length > 0 ? `${notes.map((note) => `Note: ${note}`).join("\n")}
+  async start() {
+    const jobs = await this.manager.recoverInterrupted();
+    const teams = await this.teams.recoverInterrupted();
+    if (jobs.length || teams.length) {
+      this.log(`recovered after an interruption: jobs ${jobs.join(", ") || "-"}; teams ${teams.join(", ") || "-"}`);
+    }
+    this.piVersionReady = checkPiVersion(this.config.piBin, this.config.scrubEnv).then((result) => {
+      this.piVersion = result;
+      this.log(result.problem ? `pi version check: ${result.problem}` : `pi ${result.version}`);
+    });
+    this.manager.onLiveCount((live) => this.awake.set(live > 0));
+    this.manager.onFinish((job) => this.notifyFinished(job));
+    this.teams.onAttention((team, reason) => this.notifier.send(`pi team ${team.name ?? team.id}`, reason));
+  }
+  /** Whether stopping now would interrupt work. */
+  get busy() {
+    return this.manager.liveCount > 0;
+  }
+  async shutdown() {
+    this.awake.set(false);
+    await this.manager.shutdown();
+  }
+  memberOp(teamId, member, token, op, args) {
+    return this.teams.memberOp(teamId, member, token, op, args);
+  }
+  async call(name, args, ctx, hooks = {}) {
+    try {
+      switch (name) {
+        case "pi_run":
+          return await this.run(args, ctx, hooks);
+        case "pi_wait":
+          return await this.wait(String(args.job_id), Number(args.timeout_s ?? 120), hooks);
+        case "pi_result":
+          return await this.result(String(args.job_id), args.detail ?? "summary");
+        case "pi_steer":
+          return await this.steer(args);
+        case "pi_respond":
+          return await this.respond(args, hooks);
+        case "pi_follow_up":
+          return await this.followUp(args, ctx, hooks);
+        case "pi_merge":
+          return text(
+            formatMerge(
+              await this.manager.merge(await this.manager.latestId(String(args.job_id)), args.action)
+            )
+          );
+        case "pi_abort":
+          return await this.abort(String(args.job_id), args.reason);
+        case "pi_jobs":
+          return text(
+            formatJobList(await this.manager.list(args.include_history ?? true, Number(args.limit ?? 20)))
+          );
+        case "pi_profiles": {
+          const { profiles, errors } = await profilesFor(
+            this.config,
+            resolveCwd(args.cwd, ctx.projectDir)
+          );
+          return text(
+            formatProfiles(
+              [...profiles.values()].sort((a, b) => a.name.localeCompare(b.name)),
+              errors
+            )
+          );
+        }
+        case "pi_cleanup": {
+          const olderThanDays = Number(args.older_than_days ?? 14);
+          const report = await cleanup(this.config, {
+            olderThanDays,
+            dryRun: args.dry_run ?? true,
+            deleteKeptBranches: args.delete_kept_branches ?? false,
+            liveJobs: this.manager.liveJobIds()
+          });
+          return text(formatCleanup(report, olderThanDays));
+        }
+        case "pi_team_create":
+          return await this.teamCreate(args, ctx);
+        case "pi_team_status":
+          return await this.teamStatus(args, hooks);
+        case "pi_team_tasks":
+          return await this.teamTasks(args);
+        case "pi_team_message": {
+          const outcome = await this.teams.message(
+            String(args.team_id),
+            "lead",
+            String(args.to),
+            String(args.message),
+            {
+              wake: args.wake,
+              interrupt: args.interrupt
+            }
+          );
+          return text(`Sent: ${outcome}.`);
+        }
+        case "pi_team_stop": {
+          const team = await this.teams.stop(
+            String(args.team_id),
+            String(args.reason ?? "stopped by the lead"),
+            args.now ?? false
+          );
+          return text(await this.renderTeam(team));
+        }
+        case "pi_team_resume": {
+          const blocked = await this.unsupported();
+          if (blocked) return failure2(blocked);
+          const team = await this.teams.resume(
+            String(args.team_id),
+            this.owner(ctx),
+            args.extra_time_s
+          );
+          return text(await this.renderTeam(team));
+        }
+        case "pi_team_merge": {
+          const outcome = await this.teams.merge(String(args.team_id), args.action);
+          const apply = outcome.apply;
+          const files = apply?.files.length ? `
+
+Files:
+${apply.files.map((f) => `- ${f.status} ${f.path}`).join("\n")}` : "";
+          const conflicts = apply?.conflicts.length ? `
+
+Conflicts:
+${apply.conflicts.map((f) => `- ${f}`).join("\n")}` : "";
+          return text(
+            `${outcome.team.id}: ${outcome.action.replace("_", " ")}
+${outcome.message}${files}${conflicts}`
+          );
+        }
+        default:
+          return failure2(`unknown tool ${name}`);
+      }
+    } catch (error2) {
+      return failure2(message(error2));
+    }
+  }
+  // ---------------------------------------------------------------------------
+  // Jobs
+  owner(ctx) {
+    return { hostPid: process.pid, claudePid: ctx.claudePid, claudeSession: ctx.claudeSession };
+  }
+  /** Refuse what cannot work at all; returns a reason, or undefined. */
+  async unsupported() {
+    if (process.platform === "win32") return "pi-delegate supports macOS and Linux; Windows is not supported.";
+    await this.piVersionReady;
+    return this.piVersion.problem && !this.piVersion.version ? this.piVersion.problem : void 0;
+  }
+  versionNotes() {
+    return this.piVersion.problem && this.piVersion.version ? [this.piVersion.problem] : [];
+  }
+  async run(args, ctx, hooks) {
+    const blocked = await this.unsupported();
+    if (blocked) return failure2(blocked);
+    const { spec, notes } = await buildSpec(args, this.config, ctx.projectDir);
+    const job = await this.manager.create(spec, this.owner(ctx));
+    return this.startAndMaybeWait(job, args.wait_s, hooks, [...this.versionNotes(), ...notes]);
+  }
+  async followUp(args, ctx, hooks) {
+    const blocked = await this.unsupported();
+    if (blocked) return failure2(blocked);
+    let autopilot2;
+    if (typeof args.max_rounds === "number") {
+      const parent = await this.manager.find(await this.manager.latestId(String(args.job_id)));
+      const goal = parent?.spec.autopilot?.goal;
+      autopilot2 = startAutopilot({
+        task: goal ? `${goal}
+
+Latest instruction from the lead: ${String(args.message)}` : String(args.message),
+        maxRounds: args.max_rounds,
+        roundTimeoutS: Number(
+          args.timeout_s ?? parent?.spec.autopilot?.roundTimeoutS ?? parent?.spec.timeoutS ?? this.config.defaultTimeoutS
+        ),
+        totalTimeoutS: args.total_timeout_s,
+        freshContext: args.fresh_context,
+        maxTurns: args.max_turns,
+        maxCostUsd: args.max_cost_usd
+      });
+    }
+    const job = await this.manager.followUp(
+      String(args.job_id),
+      String(args.message),
+      {
+        timeoutS: args.timeout_s,
+        maxTurns: args.max_turns,
+        maxCostUsd: args.max_cost_usd,
+        autopilot: autopilot2
+      },
+      this.owner(ctx)
+    );
+    return this.startAndMaybeWait(job, args.wait_s, hooks);
+  }
+  async startAndMaybeWait(job, waitS, hooks, notes = []) {
+    const prefix = notes.length > 0 ? `${notes.map((note) => `Note: ${note}`).join("\n")}
 
 ` : "";
-  if (waitS && waitS > 0) {
-    const attention = await waitWithProgress(job, waitS * 1e3, extra);
-    if (attention !== "timeout") return text(prefix + statusText(job));
+    if (waitS && waitS > 0) {
+      const latest = await this.waitChain(job.id, waitS * 1e3, hooks);
+      if (latest.isTerminal && !latest.snapshot().next) return text(prefix + await this.render(latest.snapshot()));
+      if (latest.hasPendingInput)
+        return text(prefix + formatProgress(latest.snapshot(), this.manager.queuePosition(latest)));
+    }
+    return text(prefix + formatStarted(job.snapshot(), this.manager.queuePosition(job)));
   }
-  return text(prefix + formatStarted(job.snapshot(), manager.queuePosition(job)));
+  /** Wait on a job, following autopilot rounds; returns the job that ended the wait. */
+  async waitChain(id, timeoutMs, hooks) {
+    const deadline = Date.now() + timeoutMs;
+    const first = this.manager.get(await this.manager.latestId(id));
+    if (!first) throw new Error(`job ${id} is not running here`);
+    let current = first;
+    for (; ; ) {
+      const attention = await this.waitWithProgress(current, Math.max(0, deadline - Date.now()), hooks);
+      if (attention !== "done") return current;
+      const nextId = current.snapshot().next;
+      const nextJob = nextId ? this.manager.get(nextId) : void 0;
+      if (!nextJob || Date.now() >= deadline) return current;
+      current = nextJob;
+    }
+  }
+  async waitWithProgress(job, timeoutMs, hooks) {
+    if (!hooks.progress) return job.waitForAttention(timeoutMs, hooks.signal);
+    let lastSent = 0;
+    const send2 = () => {
+      lastSent = Date.now();
+      const s = job.snapshot();
+      hooks.progress?.(s.activity ? `${headerLine(s)} \u2014 ${s.activity}` : headerLine(s));
+    };
+    const off = job.onChange(() => {
+      if (Date.now() - lastSent >= 3e3) send2();
+    });
+    const heartbeat = setInterval(send2, 15e3);
+    try {
+      return await job.waitForAttention(timeoutMs, hooks.signal);
+    } finally {
+      off();
+      clearInterval(heartbeat);
+    }
+  }
+  async wait(id, timeoutS, hooks) {
+    const latestId = await this.manager.latestId(id);
+    if (!this.manager.get(latestId)) {
+      const record2 = await this.manager.find(latestId);
+      if (!record2) return failure2(`unknown job: ${id}`);
+      return text(await this.render(record2));
+    }
+    const job = await this.waitChain(latestId, timeoutS * 1e3, hooks);
+    const s = job.snapshot();
+    return text(job.isTerminal && !s.next ? await this.render(s) : formatProgress(s, this.manager.queuePosition(job)));
+  }
+  async result(id, detail) {
+    const latestId = await this.manager.latestId(id);
+    const live = this.manager.get(latestId);
+    const s = live?.snapshot() ?? await this.manager.find(latestId);
+    if (!s) return failure2(`unknown job: ${id}`);
+    if (!TERMINAL_STATES.has(s.state)) {
+      if (live) return text(formatProgress(s, this.manager.queuePosition(live)));
+      return text(`${await this.render(s, detail)}
+
+\u26A0 This job's host process ended before it finished.`);
+    }
+    return text(await this.render(s, detail));
+  }
+  /** Format a result, with the autopilot chain when there is one. */
+  async render(s, detail = "summary") {
+    if (!s.spec.autopilot) return formatResult(s, detail);
+    const rounds = [s];
+    let back = s;
+    while (back.spec.parentId && rounds.length < 1e3) {
+      const parent = await this.manager.find(back.spec.parentId);
+      if (!parent?.spec.autopilot || parent.next !== back.id) break;
+      rounds.unshift(parent);
+      back = parent;
+    }
+    let forward = s.next;
+    while (forward && rounds.length < 1e3) {
+      const round = await this.manager.find(forward);
+      if (!round) break;
+      rounds.push(round);
+      forward = round.next;
+    }
+    return formatResult(s, detail, { rounds, progressFile: progressPath(this.config, s.spec.rootId ?? s.id) });
+  }
+  async steer(args) {
+    const id = await this.manager.latestId(String(args.job_id));
+    const snapshot = await this.manager.steer(id, String(args.message), args.interrupt ?? false);
+    const when = args.interrupt ? "pi was interrupted and continues with your message now" : "pi reads it after its current turn";
+    return text(`Sent to ${id}; ${when}.
+
+${formatProgress(snapshot)}`);
+  }
+  async respond(args, hooks) {
+    const given = [args.confirmed !== void 0, args.value !== void 0, args.cancel === true].filter(Boolean).length;
+    if (given !== 1) return failure2("give exactly one of confirmed, value, or cancel: true");
+    const answer = args.cancel === true ? { cancel: true } : args.confirmed !== void 0 ? { confirmed: Boolean(args.confirmed) } : { value: String(args.value) };
+    const { job, input } = this.manager.respond(String(args.job_id), args.request_id, answer);
+    const waitS = Number(args.wait_s ?? 0);
+    if (waitS > 0) await this.waitWithProgress(job, waitS * 1e3, hooks);
+    const s = job.snapshot();
+    return text(
+      `Answered "${input.title}".
+
+${job.isTerminal ? await this.render(s) : formatProgress(s, this.manager.queuePosition(job))}`
+    );
+  }
+  async abort(id, reason) {
+    const latestId = await this.manager.latestId(id);
+    const job = this.manager.get(latestId);
+    if (!job) {
+      const record2 = await this.manager.find(latestId);
+      if (!record2) return failure2(`unknown job: ${id}`);
+      return text(`Job ${latestId} is not running (${record2.state}).`);
+    }
+    if (job.isTerminal)
+      return text(`Job ${latestId} already finished (${job.currentState}).
+
+${await this.render(job.snapshot())}`);
+    const snapshot = await this.manager.abort(latestId, reason ? `aborted: ${reason}` : "aborted by the lead agent");
+    return text(snapshot ? await this.render(snapshot) : `Job ${latestId} not found.`);
+  }
+  notifyFinished(job) {
+    const s = job.snapshot();
+    if (s.spec.team || s.next) return;
+    const ranS = ((s.endedAt ?? Date.now()) - (s.startedAt ?? s.createdAt)) / 1e3;
+    if (!s.spec.autopilot && ranS < this.config.notifyAfterS) return;
+    const what = s.report ? `${s.report.status}: ${s.report.summary}` : s.error ?? s.stopReason ?? s.state;
+    const title = s.spec.autopilot ? `pi autopilot ${s.spec.rootId ?? s.id} ended` : `pi job ${s.id} ${s.state.replace("_", " ")}`;
+    this.notifier.send(title, s.chainEnd ? `${s.chainEnd} \u2014 ${what}` : what);
+  }
+  // ---------------------------------------------------------------------------
+  // Teams
+  async teamCreate(args, ctx) {
+    const blocked = await this.unsupported();
+    if (blocked) return failure2(blocked);
+    const team = await this.teams.create(
+      {
+        goal: String(args.goal),
+        cwd: resolveCwd(args.cwd, ctx.projectDir),
+        name: args.name,
+        members: args.members,
+        tasks: args.tasks,
+        plan: args.plan,
+        planner: args.planner,
+        taskTimeoutS: Number(args.task_timeout_s ?? 3600),
+        totalTimeoutS: Number(args.total_timeout_s ?? 8 * 3600),
+        maxCostUsd: args.max_cost_usd,
+        includeUncommitted: args.include_uncommitted ?? true,
+        freshPerTask: args.fresh_per_task ?? false,
+        maxAttempts: Number(args.max_attempts ?? 3)
+      },
+      this.owner(ctx)
+    );
+    const hint = team.tasks.length === 0 ? "\n\nThe board is empty: add tasks with pi_team_tasks, or create the team with plan: true." : "\n\nMembers are picking up tasks. Use pi_team_status with wait_s to follow along.";
+    return text(`${await this.renderTeam(team)}${hint}`);
+  }
+  async teamStatus(args, hooks) {
+    if (!args.team_id) return text(formatTeamList(await this.teams.list()));
+    const id = String(args.team_id);
+    let team = await this.teams.get(id);
+    if (!team) return failure2(`unknown team: ${id}`);
+    const waitS = Number(args.wait_s ?? 0);
+    const view = this.teamView(team);
+    const unseen = team.messages.some((m) => m.to === "lead" && !m.seen) || view.questions.length > 0;
+    if (waitS > 0 && !unseen && team.status === "active") {
+      const deadline = Date.now() + waitS * 1e3;
+      const heartbeat = hooks.progress ? setInterval(() => {
+        const current = this.teams.get(id);
+        void current.then(
+          (t) => t && hooks.progress?.(
+            `${t.id} \xB7 ${t.status} \xB7 ${t.tasks.filter((x) => x.status === "done").length}/${t.tasks.length} tasks done`
+          )
+        );
+      }, 15e3) : void 0;
+      try {
+        await this.teams.waitForChange(id, Math.max(0, deadline - Date.now()), hooks.signal);
+      } finally {
+        clearInterval(heartbeat);
+      }
+      team = await this.teams.get(id) ?? team;
+    }
+    const shown = team.messages.filter((m) => m.to === "lead" && !m.seen).map((m) => m.id);
+    const rendered = await this.renderTeam(team, args.detail ?? "summary", shown);
+    await this.teams.markSeen(team, shown);
+    return text(rendered);
+  }
+  async teamTasks(args) {
+    const id = String(args.team_id);
+    const parts = [];
+    if (Array.isArray(args.add) && args.add.length > 0) {
+      const added = await this.teams.addTasks(id, args.add);
+      parts.push(`Added ${added.map((t) => `${t.id} (${t.title})`).join(", ")}.`);
+    }
+    if (Array.isArray(args.update) && args.update.length > 0) {
+      await this.teams.updateTasks(id, args.update);
+      parts.push(`Updated ${args.update.map((u) => u.id).join(", ")}.`);
+    }
+    if (parts.length === 0) return failure2("pass add and/or update");
+    const team = await this.teams.get(id);
+    return text(`${parts.join(" ")}
+
+${team ? await this.renderTeam(team) : ""}`);
+  }
+  teamView(team) {
+    const view = { questions: [], activity: /* @__PURE__ */ new Map() };
+    for (const member of team.members) {
+      const job = member.currentJob ? this.manager.get(member.currentJob) : void 0;
+      if (!job) continue;
+      const s = job.snapshot();
+      if (s.activity) view.activity.set(job.id, s.activity);
+      for (const input of s.pendingInput) view.questions.push({ member: member.name, jobId: job.id, input });
+    }
+    return view;
+  }
+  async renderTeam(team, detail = "summary", shownMessages) {
+    const view = this.teamView(team);
+    view.shownMessages = shownMessages;
+    if (team.head !== team.base && !team.merged) {
+      try {
+        const changes = await summarize(team.repoRoot, team.base, team.head);
+        view.changes = { files: changes.files.length, insertions: changes.insertions, deletions: changes.deletions };
+      } catch {
+      }
+    }
+    return formatTeam(team, view, detail);
+  }
+};
+
+// src/bridge/socket.ts
+import { chmodSync, existsSync as existsSync9, unlinkSync } from "node:fs";
+import { connect, createServer } from "node:net";
+function send(socket, record2) {
+  if (!socket.destroyed) socket.write(`${JSON.stringify(record2)}
+`);
 }
-var budgetSchema = {
-  timeout_s: number2().int().min(5).max(14400).optional().describe(
-    `Hard time limit in seconds; pi is aborted when it expires. Default: profile, else ${config2.defaultTimeoutS}.`
+async function serveSocket(path, handler, onConnections) {
+  if (existsSync9(path)) unlinkSync(path);
+  let connections = 0;
+  const server = createServer((socket) => {
+    connections += 1;
+    onConnections?.(connections);
+    const controllers = /* @__PURE__ */ new Map();
+    const session = {};
+    readJsonl(socket, (line) => {
+      let request;
+      try {
+        request = JSON.parse(line);
+      } catch {
+        return;
+      }
+      const id = String(request.id ?? "");
+      const method = String(request.method ?? "");
+      const params = request.params ?? {};
+      if (method === "cancel") {
+        controllers.get(String(params.target))?.abort();
+        return;
+      }
+      const controller = new AbortController();
+      controllers.set(id, controller);
+      handler(method, params, {
+        progress: (message2) => send(socket, { id, progress: message2 }),
+        signal: controller.signal,
+        session
+      }).then((result) => send(socket, { id, result: result ?? null })).catch((error2) => send(socket, { id, error: error2 instanceof Error ? error2.message : String(error2) })).finally(() => controllers.delete(id));
+    });
+    socket.on("error", () => {
+    });
+    socket.on("close", () => {
+      for (const controller of controllers.values()) controller.abort();
+      connections -= 1;
+      onConnections?.(connections);
+    });
+  });
+  await new Promise((resolve4, reject) => {
+    server.once("error", reject);
+    server.listen(path, () => {
+      server.off("error", reject);
+      resolve4();
+    });
+  });
+  chmodSync(path, 384);
+  return server;
+}
+var SocketClient = class _SocketClient {
+  socket;
+  pending = /* @__PURE__ */ new Map();
+  nextId = 0;
+  closedHandlers = [];
+  static async connect(path, timeoutMs = 3e3) {
+    const client = new _SocketClient();
+    await new Promise((resolve4, reject) => {
+      const socket = connect(path);
+      const timer = setTimeout(() => {
+        socket.destroy();
+        reject(new Error(`timed out connecting to ${path}`));
+      }, timeoutMs);
+      socket.once("connect", () => {
+        clearTimeout(timer);
+        client.attach(socket);
+        resolve4();
+      });
+      socket.once("error", (error2) => {
+        clearTimeout(timer);
+        reject(error2);
+      });
+    });
+    return client;
+  }
+  get connected() {
+    return this.socket !== void 0 && !this.socket.destroyed;
+  }
+  onClose(handler) {
+    this.closedHandlers.push(handler);
+  }
+  request(method, params, options = {}) {
+    const socket = this.socket;
+    if (!socket || socket.destroyed) return Promise.reject(new Error("not connected to pi-delegate"));
+    const id = String(++this.nextId);
+    return new Promise((resolve4, reject) => {
+      this.pending.set(id, { resolve: resolve4, reject, onProgress: options.onProgress });
+      const onAbort = () => send(socket, { id: `${id}-cancel`, method: "cancel", params: { target: id } });
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+      send(socket, { id, method, params });
+    });
+  }
+  close() {
+    this.socket?.end();
+  }
+  attach(socket) {
+    this.socket = socket;
+    readJsonl(socket, (line) => {
+      let record2;
+      try {
+        record2 = JSON.parse(line);
+      } catch {
+        return;
+      }
+      const pending = this.pending.get(String(record2.id));
+      if (!pending) return;
+      if ("progress" in record2) {
+        pending.onProgress?.(String(record2.progress));
+        return;
+      }
+      this.pending.delete(String(record2.id));
+      if ("error" in record2 && record2.error !== void 0) pending.reject(new Error(String(record2.error)));
+      else pending.resolve(record2.result);
+    });
+    socket.on("error", () => {
+    });
+    socket.on("close", () => {
+      for (const pending of this.pending.values()) pending.reject(new Error("the connection to pi-delegate was lost"));
+      this.pending.clear();
+      for (const handler of this.closedHandlers) handler();
+    });
+  }
+};
+
+// src/bridge/daemon.ts
+function ensureToken(path) {
+  if (existsSync10(path)) {
+    const token2 = readFileSync(path, "utf8").trim();
+    if (token2) return token2;
+  }
+  const token = randomBytes3(24).toString("base64url");
+  writeFileSync(path, `${token}
+`, { mode: 384 });
+  return token;
+}
+async function runDaemon(version2) {
+  const config2 = loadConfig();
+  mkdirSync(config2.home, { recursive: true });
+  const logFile = join10(config2.home, "daemon.log");
+  const log = (message2) => {
+    try {
+      appendFileSync(logFile, `${(/* @__PURE__ */ new Date()).toISOString()} [daemon ${process.pid}] ${message2}
+`);
+    } catch {
+    }
+  };
+  const lockDir = join10(config2.home, "daemon.lock");
+  for (; ; ) {
+    try {
+      mkdirSync(lockDir);
+      writeFileSync(join10(lockDir, "pid"), `${process.pid}
+`);
+      break;
+    } catch (error2) {
+      if (error2.code !== "EEXIST") throw error2;
+      let owner = 0;
+      try {
+        owner = Number(readFileSync(join10(lockDir, "pid"), "utf8").trim());
+      } catch {
+      }
+      if (owner && processAlive(owner)) return;
+      if (!owner) await new Promise((resolve4) => setTimeout(resolve4, 200));
+      rmSync(lockDir, { recursive: true, force: true });
+    }
+  }
+  const token = ensureToken(config2.tokenPath);
+  const fingerprint = configFingerprint(process.env);
+  const service = new Service(config2, log, config2.socketPath);
+  await service.start();
+  let connections = 0;
+  let quietSince = Date.now();
+  let stopping = false;
+  const stop = async (reason, code = 0) => {
+    if (stopping) return;
+    stopping = true;
+    log(`stopping (${reason})`);
+    await service.shutdown().catch(() => {
+    });
+    try {
+      unlinkSync2(config2.socketPath);
+    } catch {
+    }
+    rmSync(lockDir, { recursive: true, force: true });
+    process.exit(code);
+  };
+  const busy = () => service.busy || service.teams.activeCount > 0;
+  const server = await serveSocket(
+    config2.socketPath,
+    async (method, params, context) => {
+      if (method === "member") {
+        return service.memberOp(
+          String(params.teamId),
+          String(params.member),
+          String(params.token),
+          String(params.op),
+          params.args ?? {}
+        );
+      }
+      if (method === "hello") {
+        if (params.token !== token) throw new Error("invalid pi-delegate client token");
+        context.session.authenticated = true;
+        return { version: version2, pid: process.pid, fingerprint, busy: busy() };
+      }
+      if (!context.session.authenticated) throw new Error("say hello first");
+      switch (method) {
+        case "call":
+          return service.call(
+            String(params.tool),
+            params.args ?? {},
+            params.ctx ?? {},
+            {
+              progress: context.progress,
+              signal: context.signal
+            }
+          );
+        case "shutdown":
+          if (busy() && params.force !== true) return { stopped: false, reason: "jobs or teams are active" };
+          setTimeout(() => void stop("asked to shut down"), 50);
+          return { stopped: true };
+        default:
+          throw new Error(`unknown method ${method}`);
+      }
+    },
+    (count) => {
+      connections = count;
+      quietSince = Date.now();
+    }
+  );
+  const idleCheck = setInterval(() => {
+    if (busy() || connections > 0) {
+      quietSince = Date.now();
+      return;
+    }
+    if (Date.now() - quietSince >= config2.daemonIdleS * 1e3) void stop("idle");
+  }, 5e3);
+  idleCheck.unref();
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => void stop(signal));
+  process.on("uncaughtException", (error2) => log(`uncaught exception: ${error2.stack ?? String(error2)}`));
+  process.on("unhandledRejection", (error2) => log(`unhandled rejection: ${String(error2)}`));
+  log(`pi-delegate daemon ${version2} ready on ${config2.socketPath} (home ${config2.home})`);
+  await new Promise((resolve4) => server.on("close", () => resolve4()));
+}
+
+// src/bridge/client.ts
+var sleep = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
+var DaemonClient = class {
+  config;
+  version;
+  log;
+  client;
+  connecting;
+  /** A note for the next tool result (for example a version mismatch), shown once. */
+  note;
+  constructor(config2, version2, log) {
+    this.config = config2;
+    this.version = version2;
+    this.log = log;
+  }
+  async call(tool, args, ctx, onProgress, signal) {
+    const client = await this.ensure();
+    const result = await client.request("call", { tool, args, ctx }, { onProgress, signal });
+    if (this.note && result.content[0]?.type === "text") {
+      result.content[0] = { type: "text", text: `Note: ${this.note}
+
+${result.content[0].text}` };
+      this.note = void 0;
+    }
+    return result;
+  }
+  close() {
+    this.client?.close();
+  }
+  ensure() {
+    if (this.client?.connected) return Promise.resolve(this.client);
+    this.connecting ??= this.connect().finally(() => {
+      this.connecting = void 0;
+    });
+    return this.connecting;
+  }
+  async connect() {
+    const token = ensureToken(this.config.tokenPath);
+    let { client, hello } = await this.open(token);
+    const fingerprint = configFingerprint(process.env);
+    if (hello.version !== this.version || hello.fingerprint !== fingerprint) {
+      const what = hello.version !== this.version ? `version ${hello.version} (this bridge is ${this.version})` : "with other PI_DELEGATE_* settings";
+      if (!hello.busy) {
+        this.log(`replacing idle daemon ${hello.pid} running ${what}`);
+        await client.request("shutdown", {}).catch(() => {
+        });
+        client.close();
+        for (let i = 0; i < 50 && existsSync11(this.config.socketPath); i++) await sleep(100);
+        ({ client, hello } = await this.open(token));
+      } else {
+        this.note = `the pi-delegate daemon (pid ${hello.pid}) runs ${what} and has active work; it keeps serving until that work is done, then restarts with your version and settings.`;
+      }
+    }
+    client.onClose(() => {
+      if (this.client === client) this.client = void 0;
+    });
+    this.client = client;
+    return client;
+  }
+  /** Connect to the daemon, starting it if needed, and say hello. */
+  async open(token) {
+    let client;
+    try {
+      client = await SocketClient.connect(this.config.socketPath, 2e3);
+    } catch {
+      this.spawnDaemon();
+      for (let i = 0; i < 100 && !client; i++) {
+        await sleep(100);
+        client = await SocketClient.connect(this.config.socketPath, 1e3).catch(() => void 0);
+      }
+      if (!client) {
+        throw new Error(
+          `could not start the pi-delegate daemon (see ${join11(this.config.home, "daemon.log")}); set PI_DELEGATE_DAEMON=0 to run jobs inside the bridge instead`
+        );
+      }
+    }
+    const hello = await client.request("hello", { token, version: this.version });
+    return { client, hello };
+  }
+  spawnDaemon() {
+    mkdirSync2(this.config.home, { recursive: true });
+    const out = openSync(join11(this.config.home, "daemon.log"), "a");
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE_") && key !== "CLAUDECODE")
+    );
+    const child = spawn4(process.execPath, [fileURLToPath2(import.meta.url), "--daemon"], {
+      detached: true,
+      stdio: ["ignore", out, out],
+      env,
+      cwd: this.config.home
+    });
+    child.unref();
+    this.log(`started daemon ${child.pid}`);
+  }
+};
+
+// src/bridge/tools.ts
+var readOnly = { readOnlyHint: true, openWorldHint: false };
+var budget = {
+  timeout_s: number2().int().min(5).max(MAX_ROUND_TIMEOUT_S).optional().describe(
+    "Time limit in seconds (per round with autopilot); pi is aborted when it expires. Default: profile, else 1800."
   ),
-  max_turns: number2().int().min(1).max(1e3).optional().describe("Turn budget. When reached, pi is told to wrap up and report; it is aborted 3 turns later."),
-  max_cost_usd: number2().positive().optional().describe("Cost budget in USD, enforced like max_turns."),
+  max_turns: number2().int().min(1).max(1e5).optional().describe(
+    "Turn budget (for the whole chain with autopilot). At the limit pi is told to wrap up; aborted 3 turns later."
+  ),
+  max_cost_usd: number2().positive().optional().describe("Cost budget in USD (for the whole chain with autopilot)."),
   wait_s: number2().int().min(0).max(600).optional().describe("Wait up to this many seconds for the result before returning. Default: 0 (return at once).")
 };
-var server = new McpServer(
-  { name: "pi-delegate", version: VERSION },
+var autopilot = {
+  max_rounds: number2().int().min(2).max(500).optional().describe(
+    'Autopilot for long tasks: while pi reports "partial", start the next round automatically (same worktree, progress log as memory), up to this many rounds. Stops on done, blocked, no progress in 2 rounds, or a budget.'
+  ),
+  fresh_context: boolean2().optional().describe(
+    "Autopilot: start every round in a fresh pi session that reads the progress log, instead of continuing the session (better for very long tasks). Default: false."
+  ),
+  total_timeout_s: number2().int().min(60).max(MAX_TOTAL_TIMEOUT_S).optional().describe("Autopilot: time limit for the whole chain. Default: timeout_s \xD7 max_rounds.")
+};
+var memberSchema = object2({
+  name: string2().describe("Lowercase name, e.g. alice, impl-1."),
+  profile: string2().optional().describe("Profile (scout, reviewer, planner, worker, or a user profile)."),
+  model: string2().optional(),
+  thinking: _enum(THINKING_LEVELS).optional(),
+  tools: array(string2()).optional().describe("Default: profile, else read, bash, edit, write, grep, find, ls."),
+  instructions: string2().optional().describe("Extra role instructions for this member.")
+});
+var taskSchema = object2({
+  title: string2().min(1),
+  description: string2().optional().describe("What to do and when it is done; self-contained."),
+  depends_on: array(string2()).optional().describe('Task ids that must be done first, e.g. ["T1"].'),
+  assignee: string2().optional().describe("Member name or profile; unassigned tasks go to write-capable members.")
+});
+var TOOLS = [
   {
-    instructions: [
-      "pi-delegate runs tasks on pi sub-agents: separate coding agents with their own context window and model, started as child processes.",
-      "Workflow: pi_run starts a job \u2192 pi_wait blocks until it finishes or pi asks something (answer with pi_respond) \u2192 read the structured report \u2192 pi_follow_up to continue the same pi session.",
-      "pi cannot ask open questions while it works, so give pi_run a self-contained task: goal, context (paths, constraints), what done looks like, and what to report.",
-      "Profiles (pi_profiles) bundle model, tools, isolation, and a role: scout (fast read-only recon), reviewer (independent review), planner (implementation plan), worker (implements changes in a git worktree).",
-      "Write-capable jobs run in an isolated git worktree by default; review the diff, then pi_merge applies, keeps, or discards it.",
-      "Several jobs can run in parallel. Treat a report as a claim: spot-check findings and rerun tests before relying on them."
-    ].join("\n")
-  }
-);
-server.registerTool(
-  "pi_run",
-  {
+    name: "pi_run",
     title: "Start a pi sub-agent job",
     description: [
       "Delegate a self-contained task to a pi sub-agent (its own context window and model). Asynchronous: returns a job id at once, or the result if the job finishes within wait_s.",
       "pi cannot ask open questions while it works, so the task must stand alone: goal, relevant context (paths, constraints, prior findings), what done looks like, and what to report back.",
       "pi always ends with a structured report: status, summary, details, findings with file:line, changed files, commands run, tests, open questions, next steps.",
       "Pick a profile (see pi_profiles): scout, reviewer, planner, worker, or a user profile. Explicit arguments override the profile.",
-      'Without edit/write tools the job is read-only (bash limited to read-only commands). With them, the job runs in an isolated git worktree by default; review and merge its diff with pi_merge. isolation "none" edits cwd directly.'
+      "Without edit/write tools the job is read-only. With them, it runs in an isolated git worktree by default; review and merge with pi_merge. For long tasks set max_rounds (autopilot). Jobs run in a background daemon and keep running when Claude Code closes."
     ].join("\n"),
     inputSchema: {
       task: string2().min(1).describe("Complete, self-contained task description for pi."),
       profile: string2().optional().describe("Profile name, such as scout, reviewer, planner, or worker."),
-      cwd: string2().optional().describe("Working directory for pi (absolute, or relative to the project root). Default: the project root."),
+      cwd: string2().optional().describe("Working directory (absolute, or relative to the project root). Default: the project root."),
       model: string2().optional().describe(
-        `pi model pattern, for example "sonnet", "anthropic/claude-haiku-4-5", or "openai/gpt-5.4:high" (":level" sets thinking). Default: profile, else pi's default model.`
+        `pi model pattern, e.g. "sonnet", "anthropic/claude-haiku-4-5", "openai/gpt-5.4:high". Default: profile, else pi's default.`
       ),
       thinking: _enum(THINKING_LEVELS).optional().describe("Thinking level; clamped to what the model supports."),
       tools: array(string2().min(1)).min(1).optional().describe(
-        "pi tool allowlist. Default: profile, else read, grep, find, ls. Built-in tools: read, bash, edit, write, grep, find, ls."
+        "pi tool allowlist. Default: profile, else read, grep, find, ls. Built-in: read, bash, edit, write, grep, find, ls."
       ),
       isolation: _enum(ISOLATION_MODES).optional().describe(
-        '"worktree": work in a new git worktree and branch; "none": work in cwd. Default: profile, else worktree for write-capable jobs in a git repository.'
+        '"worktree": new git worktree and branch; "none": work in cwd. Default: profile, else worktree for write-capable jobs in a git repo.'
       ),
-      include_uncommitted: boolean2().optional().describe("Copy your uncommitted and untracked changes into the new worktree. Default: true."),
-      system_prompt: string2().optional().describe("Extra instructions appended to pi's system prompt, after the profile's role."),
+      include_uncommitted: boolean2().optional().describe("Copy uncommitted and untracked changes into the new worktree. Default: true."),
+      system_prompt: string2().optional().describe("Extra instructions appended after the profile's role."),
       name: string2().max(80).optional().describe("Short label shown in job lists."),
-      fork_session: string2().optional().describe("Path of an existing pi session file to start from (a copy; the original is not changed)."),
-      ...budgetSchema
+      fork_session: string2().optional().describe("Path of an existing pi session file to start from (a copy)."),
+      ...budget,
+      ...autopilot
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
   },
-  async (args, extra) => {
-    try {
-      const blocked = await unsupported();
-      if (blocked) return failure2(blocked);
-      const { spec, notes } = await buildSpec(args, config2);
-      const job = await manager.create(spec);
-      return await startAndMaybeWait(job, args.wait_s, extra, [...versionNotes(), ...notes]);
-    } catch (error2) {
-      return failure2(message(error2));
-    }
-  }
-);
-server.registerTool(
-  "pi_wait",
   {
+    name: "pi_wait",
     title: "Wait for a pi job",
-    description: "Wait until a pi job finishes, pi asks a question (answer with pi_respond), or timeout_s passes. Returns the final result when finished, otherwise progress; call again to keep waiting.",
+    description: "Wait until a pi job (or autopilot chain) finishes, pi asks a question (answer with pi_respond), or timeout_s passes. Returns the final result when finished, otherwise progress; call again to keep waiting.",
     inputSchema: {
       job_id: string2().min(1),
       timeout_s: number2().int().min(1).max(1800).optional().describe("Maximum seconds to wait. Default: 120.")
     },
-    annotations: { readOnlyHint: true, openWorldHint: false }
+    annotations: readOnly
   },
-  async (args, extra) => {
-    const job = manager.get(args.job_id);
-    if (!job) {
-      const record2 = await manager.find(args.job_id);
-      if (!record2) return failure2(`unknown job: ${args.job_id}`);
-      return text(formatResult(record2));
-    }
-    await waitWithProgress(job, (args.timeout_s ?? 120) * 1e3, extra);
-    return text(statusText(job));
-  }
-);
-server.registerTool(
-  "pi_result",
   {
+    name: "pi_result",
     title: "Get a pi job's result",
-    description: `Return a job's result without waiting. detail="full" adds untruncated report details, pi's last message, the activity log, stderr, and token usage. Also works for jobs from earlier sessions.`,
+    description: `Return a job's result without waiting (for autopilot chains, the latest round plus the chain). detail="full" adds untruncated details, pi's last message, the activity log, stderr, and token usage.`,
     inputSchema: {
       job_id: string2().min(1),
       detail: _enum(["summary", "full"]).optional().describe('Default: "summary".')
     },
-    annotations: { readOnlyHint: true, openWorldHint: false }
+    annotations: readOnly
   },
-  async (args) => {
-    const live = manager.get(args.job_id);
-    const snapshot = live?.snapshot() ?? await manager.find(args.job_id);
-    if (!snapshot) return failure2(`unknown job: ${args.job_id}`);
-    if (!TERMINAL_STATES.has(snapshot.state)) {
-      if (live) return text(formatProgress(snapshot, manager.queuePosition(live)));
-      return text(
-        `${formatResult(snapshot, args.detail)}
-
-\u26A0 This job is running in another session, or its bridge process ended before it finished.`
-      );
-    }
-    return text(formatResult(snapshot, args.detail ?? "summary"));
-  }
-);
-server.registerTool(
-  "pi_steer",
   {
+    name: "pi_steer",
     title: "Steer a running pi job",
-    description: "Send a short message to a running pi job: a correction, extra context, or a change of focus. pi reads it after its current turn and continues. With interrupt: true, pi stops what it is doing right now (including a long-running command) and continues with the message at once.",
+    description: "Send a short message to a running pi job: a correction, extra context, or a change of focus. pi reads it after its current turn. With interrupt: true, pi stops what it is doing right now (including a long-running command) and continues with the message at once.",
     inputSchema: {
       job_id: string2().min(1),
       message: string2().min(1).max(4e3),
@@ -26099,23 +28237,10 @@ server.registerTool(
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
   },
-  async (args) => {
-    try {
-      const snapshot = await manager.steer(args.job_id, args.message, args.interrupt ?? false);
-      const when = args.interrupt ? "pi was interrupted and continues with your message now" : "pi reads it after its current turn";
-      return text(`Sent to ${args.job_id}; ${when}.
-
-${formatProgress(snapshot)}`);
-    } catch (error2) {
-      return failure2(message(error2));
-    }
-  }
-);
-server.registerTool(
-  "pi_respond",
   {
+    name: "pi_respond",
     title: "Answer a question from a pi job",
-    description: "Answer a pending question from a pi job, such as a request to run a risky command. pi_wait and pi_result list pending questions with their request_id. Give confirmed for yes/no questions, value for choices and text, or cancel.",
+    description: "Answer a pending question from a pi job (also team members), such as a request to run a risky command. pi_wait, pi_result, and pi_team_status list pending questions with their request_id.",
     inputSchema: {
       job_id: string2().min(1),
       request_id: string2().optional().describe("Question id; optional when only one question is pending."),
@@ -26126,180 +28251,274 @@ server.registerTool(
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
   },
-  async (args, extra) => {
-    const given = [args.confirmed !== void 0, args.value !== void 0, args.cancel === true].filter(Boolean).length;
-    if (given !== 1) return failure2("give exactly one of confirmed, value, or cancel: true");
-    const answer = args.cancel === true ? { cancel: true } : args.confirmed !== void 0 ? { confirmed: args.confirmed } : { value: args.value ?? "" };
-    try {
-      const { job, input } = manager.respond(args.job_id, args.request_id, answer);
-      if (args.wait_s && args.wait_s > 0) await waitWithProgress(job, args.wait_s * 1e3, extra);
-      return text(`Answered "${input.title}".
-
-${statusText(job)}`);
-    } catch (error2) {
-      return failure2(message(error2));
-    }
-  }
-);
-server.registerTool(
-  "pi_follow_up",
   {
+    name: "pi_follow_up",
     title: "Continue a finished pi job",
-    description: "Send a new message to a finished pi job's session, for example to fix review findings, answer its open questions, or extend the work. pi keeps its full context (and its worktree, for isolated jobs). Starts a new job id in the same conversation.",
+    description: "Send a new message to a finished job's session (also jobs interrupted by a crash or reboot): fix review findings, answer its open questions, extend the work, or resume. pi keeps its context and worktree. Set max_rounds to continue in autopilot.",
     inputSchema: {
       job_id: string2().min(1).describe("Any finished job of the conversation (usually the latest)."),
       message: string2().min(1).describe("The next instruction for pi."),
-      ...budgetSchema
+      ...budget,
+      ...autopilot
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
   },
-  async (args, extra) => {
-    try {
-      const blocked = await unsupported();
-      if (blocked) return failure2(blocked);
-      const job = await manager.followUp(args.job_id, args.message, {
-        timeoutS: args.timeout_s,
-        maxTurns: args.max_turns,
-        maxCostUsd: args.max_cost_usd
-      });
-      return await startAndMaybeWait(job, args.wait_s, extra);
-    } catch (error2) {
-      return failure2(message(error2));
-    }
-  }
-);
-server.registerTool(
-  "pi_merge",
   {
+    name: "pi_merge",
     title: "Merge, keep, or discard a worktree job's changes",
     description: [
-      "Act on the git worktree of an isolated job conversation (all its follow-ups share one worktree):",
-      '"apply": patch the changes into your working tree (unstaged; a 3-way merge when needed) and remove the worktree and branch.',
-      '"keep_branch": remove the worktree directory but keep branch pi-delegate/<id> for a manual merge.',
-      '"discard": delete the worktree and branch.',
-      "Review the diff first (the job result shows the git command)."
+      "Act on the git worktree of an isolated job conversation (follow-ups and autopilot rounds share one worktree):",
+      '"apply": patch the changes into your working tree (unstaged; 3-way merge when needed) and remove the worktree and branch.',
+      '"keep_branch": remove the worktree directory, keep branch pi-delegate/<id>. "discard": delete both.'
     ].join("\n"),
-    inputSchema: {
-      job_id: string2().min(1),
-      action: _enum(["apply", "keep_branch", "discard"])
-    },
+    inputSchema: { job_id: string2().min(1), action: _enum(["apply", "keep_branch", "discard"]) },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
   },
-  async (args) => {
-    try {
-      return text(formatMerge(await manager.merge(args.job_id, args.action)));
-    } catch (error2) {
-      return failure2(message(error2));
-    }
-  }
-);
-server.registerTool(
-  "pi_abort",
   {
+    name: "pi_abort",
     title: "Abort a pi job",
-    description: "Stop a queued or running pi job. pi is interrupted, and whatever it produced so far (report, last message, changes in its worktree) is kept.",
+    description: "Stop a queued or running pi job (or the running round of an autopilot chain; the chain ends). Whatever pi produced so far is kept.",
     inputSchema: {
       job_id: string2().min(1),
       reason: string2().max(300).optional().describe("Recorded in the job result.")
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
   },
-  async (args) => {
-    const job = manager.get(args.job_id);
-    if (!job) {
-      const record2 = await manager.find(args.job_id);
-      if (!record2) return failure2(`unknown job: ${args.job_id}`);
-      return text(`Job ${args.job_id} is not running in this session (${record2.state}).`);
-    }
-    if (job.isTerminal) {
-      return text(`Job ${args.job_id} already finished (${job.currentState}).
-
-${formatResult(job.snapshot())}`);
-    }
-    const snapshot = await manager.abort(
-      args.job_id,
-      args.reason ? `aborted: ${args.reason}` : "aborted by the lead agent"
-    );
-    return text(snapshot ? formatResult(snapshot) : `Job ${args.job_id} not found.`);
-  }
-);
-server.registerTool(
-  "pi_jobs",
   {
+    name: "pi_jobs",
     title: "List pi jobs",
-    description: "List pi jobs, newest first: state, duration, cost, model, outcome, follow-ups, and worktree status.",
+    description: "List pi jobs, newest first: state, duration, cost, model, outcome, follow-ups, autopilot rounds, team, and worktree status.",
     inputSchema: {
-      include_history: boolean2().optional().describe("Include finished jobs from earlier sessions (stored on disk). Default: true."),
+      include_history: boolean2().optional().describe("Include finished jobs from earlier sessions. Default: true."),
       limit: number2().int().min(1).max(200).optional().describe("Default: 20.")
     },
-    annotations: { readOnlyHint: true, openWorldHint: false }
+    annotations: readOnly
   },
-  async (args) => text(formatJobList(await manager.list(args.include_history ?? true, args.limit ?? 20)))
-);
-server.registerTool(
-  "pi_profiles",
   {
+    name: "pi_profiles",
     title: "List pi job profiles",
-    description: "List the profiles pi_run accepts: built-in (scout, reviewer, planner, worker), user profiles from ~/.pi-delegate/profiles, and project profiles when enabled.",
+    description: "List the profiles pi_run and teams accept: built-in (scout, reviewer, planner, worker), user profiles from ~/.pi-delegate/profiles, and project profiles when enabled.",
     inputSchema: {
       cwd: string2().optional().describe("Project directory for project profiles. Default: the project root.")
     },
-    annotations: { readOnlyHint: true, openWorldHint: false }
+    annotations: readOnly
   },
-  async (args) => {
-    try {
-      const { profiles, errors } = await profilesFor(config2, resolveCwd(args.cwd));
-      const sorted = [...profiles.values()].sort((a, b) => a.name.localeCompare(b.name));
-      return text(formatProfiles(sorted, errors));
-    } catch (error2) {
-      return failure2(message(error2));
-    }
-  }
-);
-server.registerTool(
-  "pi_cleanup",
   {
+    name: "pi_cleanup",
     title: "Clean up old pi jobs",
-    description: "Delete records of pi jobs that finished more than older_than_days ago, their pi sessions, and records of merged or discarded worktrees. Never touches running jobs or active worktrees. Dry run by default.",
+    description: "Delete records of pi jobs that finished more than older_than_days ago, their pi sessions and progress logs, and records of merged or discarded worktrees. Never touches running jobs or active worktrees. Dry run by default.",
     inputSchema: {
       older_than_days: number2().min(0).max(3650).optional().describe("Default: 14."),
       dry_run: boolean2().optional().describe("Only report what would be deleted. Default: true."),
-      delete_kept_branches: boolean2().optional().describe("Also delete pi-delegate branches kept with pi_merge keep_branch. Default: false.")
+      delete_kept_branches: boolean2().optional().describe("Also delete branches kept with keep_branch. Default: false.")
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
   },
-  async (args) => {
-    try {
-      const olderThanDays = args.older_than_days ?? 14;
-      const report = await cleanup(config2, {
-        olderThanDays,
-        dryRun: args.dry_run ?? true,
-        deleteKeptBranches: args.delete_kept_branches ?? false,
-        liveJobs: manager.liveJobIds()
-      });
-      return text(formatCleanup(report, olderThanDays));
-    } catch (error2) {
-      return failure2(message(error2));
-    }
+  {
+    name: "pi_team_create",
+    title: "Start a team of pi agents",
+    description: [
+      "Start a team: several pi members (each with a profile/model) work in parallel on a shared task board toward one goal, in their own git worktrees. Finished tasks are merged into the team branch pi-team/<id>/integration; you review and apply it with pi_team_merge.",
+      "Members pick tasks automatically (assignee = member name or profile; unassigned tasks go to write-capable members), can add tasks, leave notes, and message you or each other. Give tasks, or plan: true to have a member break the goal into tasks first.",
+      "Requires cwd in a git repository. Runs in the background daemon; check progress with pi_team_status."
+    ].join("\n"),
+    inputSchema: {
+      goal: string2().min(1).describe("The shared goal, self-contained."),
+      members: array(memberSchema).min(1).max(12),
+      tasks: array(taskSchema).optional().describe("Initial tasks (ids T1, T2, ... in this order)."),
+      plan: boolean2().optional().describe("No tasks given: let a member break the goal into tasks first. Default: false."),
+      planner: string2().optional().describe("Member that plans (default: the first member)."),
+      cwd: string2().optional().describe("Project directory (in a git repo). Default: the project root."),
+      name: string2().max(60).optional(),
+      task_timeout_s: number2().int().min(60).max(MAX_ROUND_TIMEOUT_S).optional().describe("Time limit per task. Default: 3600."),
+      total_timeout_s: number2().int().min(300).max(MAX_TOTAL_TIMEOUT_S).optional().describe("Time limit for the team. Default: 8 hours."),
+      max_cost_usd: number2().positive().optional().describe("Cost budget for the whole team."),
+      max_attempts: number2().int().min(1).max(10).optional().describe("Attempts per task before it is blocked. Default: 3."),
+      include_uncommitted: boolean2().optional().describe("Start from your uncommitted changes too. Default: true."),
+      fresh_per_task: boolean2().optional().describe("Fresh pi session for every task instead of each member continuing its own. Default: false.")
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: "pi_team_status",
+    title: "Team status",
+    description: "Show a team: members and what they do, the task board, messages for you, questions waiting for pi_respond, and the team branch. With wait_s, first wait until something changes (a task finishes, a message or question arrives, the team completes or stalls). Without team_id, list teams.",
+    inputSchema: {
+      team_id: string2().optional(),
+      wait_s: number2().int().min(0).max(1800).optional().describe("Wait up to this long for a change. Default: 0."),
+      detail: _enum(["summary", "full"]).optional()
+    },
+    annotations: readOnly
+  },
+  {
+    name: "pi_team_tasks",
+    title: "Manage a team's tasks",
+    description: `Add tasks to a team's board, or update tasks: reassign (assignee, null to unassign), reopen ("pending"), cancel ("cancelled"), mark "done", edit the description, or add a note. Adding tasks to a completed team reactivates it.`,
+    inputSchema: {
+      team_id: string2().min(1),
+      add: array(taskSchema).optional(),
+      update: array(
+        object2({
+          id: string2(),
+          status: _enum(["pending", "cancelled", "done"]).optional(),
+          assignee: string2().nullable().optional(),
+          description: string2().optional(),
+          note: string2().optional()
+        })
+      ).optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+  },
+  {
+    name: "pi_team_message",
+    title: "Message team members",
+    description: 'Message a member or "all". Working members get it after their current turn (or at once with interrupt: true); idle members get it with their next task, or right away with wake: true.',
+    inputSchema: {
+      team_id: string2().min(1),
+      to: string2().min(1).describe('Member name or "all".'),
+      message: string2().min(1).max(4e3),
+      wake: boolean2().optional().describe("Start a round for idle members to read and act on it. Default: false."),
+      interrupt: boolean2().optional().describe("Interrupt working members. Default: false.")
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+  },
+  {
+    name: "pi_team_stop",
+    title: "Stop a team",
+    description: "Stop assigning tasks. With now: true, running member jobs are aborted too (their tasks go back to pending); otherwise they finish their current task. Resume later with pi_team_resume.",
+    inputSchema: {
+      team_id: string2().min(1),
+      now: boolean2().optional().describe("Abort running member jobs. Default: false."),
+      reason: string2().max(300).optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "pi_team_resume",
+    title: "Resume a team",
+    description: "Resume a stopped or paused team (for example after a reboot): members pick up pending tasks again.",
+    inputSchema: {
+      team_id: string2().min(1),
+      extra_time_s: number2().int().min(60).max(MAX_TOTAL_TIMEOUT_S).optional().describe("Extend the team's time limit.")
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
+  },
+  {
+    name: "pi_team_merge",
+    title: "Merge, keep, or discard a team's work",
+    description: '"apply": patch the team branch into your working tree (unstaged; 3-way merge when needed). "keep_branch": keep branch pi-team/<id>/integration for a manual merge. "discard": delete it. Removes all team worktrees. Members must not be working.',
+    inputSchema: { team_id: string2().min(1), action: _enum(["apply", "keep_branch", "discard"]) },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
   }
-);
-var shuttingDown = false;
-async function shutdown(reason) {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  log(`shutting down (${reason})`);
-  await manager.shutdown();
-  process.exit(0);
+];
+
+// src/bridge/index.ts
+var VERSION = "0.4.0";
+var INSTRUCTIONS = [
+  "pi-delegate runs tasks on pi sub-agents: separate coding agents with their own context window and model, in a background daemon that keeps running when Claude Code closes.",
+  "Single jobs: pi_run \u2192 pi_wait (returns when done or pi asks; answer with pi_respond) \u2192 read the structured report \u2192 pi_follow_up to continue. For long tasks set max_rounds (autopilot).",
+  "Teams: pi_team_create starts several members on a shared task board, each in its own worktree; follow with pi_team_status (wait_s), steer with pi_team_tasks and pi_team_message, finish with pi_team_merge.",
+  "Give pi self-contained tasks: goal, context (paths, constraints), what done looks like, and what to report. Profiles (pi_profiles): scout, reviewer, planner, worker.",
+  "Write-capable work runs in isolated git worktrees; review the diff, then pi_merge / pi_team_merge. Treat reports as claims: spot-check findings and rerun tests."
+].join("\n");
+function progressSender(extra) {
+  const token = extra._meta?.progressToken;
+  if (token === void 0) return void 0;
+  let progress = 0;
+  return (message2) => {
+    progress += 1;
+    extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress, message: message2 } }).catch(() => {
+    });
+  };
 }
-process.on("SIGINT", () => void shutdown("SIGINT"));
-process.on("SIGTERM", () => void shutdown("SIGTERM"));
-process.on("SIGHUP", () => void shutdown("SIGHUP"));
-process.stdin.on("end", () => void shutdown("stdin closed"));
-process.on("uncaughtException", (error2) => log(`uncaught exception: ${error2.stack ?? String(error2)}`));
-process.on("unhandledRejection", (error2) => log(`unhandled rejection: ${String(error2)}`));
-var transport = new StdioServerTransport();
-transport.onclose = () => void shutdown("transport closed");
-await server.connect(transport);
-log(
-  `pi-delegate ${VERSION} ready (pi: ${config2.piBin}, home: ${config2.home}, max jobs: ${config2.maxConcurrent}, session: ${process.env.CLAUDE_CODE_SESSION_ID ?? "-"})`
-);
+async function runBridge() {
+  const config2 = loadConfig();
+  mkdirSync3(config2.home, { recursive: true });
+  const log = (message2) => {
+    try {
+      appendFileSync2(join12(config2.home, "bridge.log"), `${(/* @__PURE__ */ new Date()).toISOString()} [${process.pid}] ${message2}
+`);
+    } catch {
+    }
+  };
+  const ctx = {
+    projectDir: process.env.CLAUDE_PROJECT_DIR || process.cwd(),
+    claudeSession: process.env.CLAUDE_CODE_SESSION_ID || void 0,
+    claudePid: process.ppid
+  };
+  let dispatch;
+  let cleanup2;
+  if (config2.daemon === "auto") {
+    const client = new DaemonClient(config2, VERSION, log);
+    dispatch = async (tool, args, onProgress, signal) => {
+      try {
+        return await client.call(tool, args, ctx, onProgress, signal);
+      } catch (error2) {
+        return {
+          content: [{ type: "text", text: error2 instanceof Error ? error2.message : String(error2) }],
+          isError: true
+        };
+      }
+    };
+    cleanup2 = async () => client.close();
+  } else {
+    const preferred = join12(config2.home, `bridge-${process.pid}.sock`);
+    const socketPath = Buffer.byteLength(preferred) < 100 ? preferred : join12(tmpdir3(), `pi-delegate-${process.pid}.sock`);
+    const service = new Service(config2, log, socketPath);
+    await service.start();
+    const server2 = await serveSocket(socketPath, async (method, params) => {
+      if (method !== "member") throw new Error("only team member operations are served here");
+      return service.memberOp(
+        String(params.teamId),
+        String(params.member),
+        String(params.token),
+        String(params.op),
+        params.args ?? {}
+      );
+    });
+    dispatch = (tool, args, onProgress, signal) => service.call(tool, args, ctx, { progress: onProgress, signal });
+    cleanup2 = async () => {
+      await service.shutdown();
+      server2.close();
+      try {
+        unlinkSync3(socketPath);
+      } catch {
+      }
+    };
+  }
+  const server = new McpServer({ name: "pi-delegate", version: VERSION }, { instructions: INSTRUCTIONS });
+  for (const tool of TOOLS) {
+    server.registerTool(
+      tool.name,
+      {
+        title: tool.title,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        annotations: tool.annotations
+      },
+      async (args, extra) => dispatch(tool.name, args, progressSender(extra), extra.signal)
+    );
+  }
+  let shuttingDown = false;
+  const shutdown = async (reason) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    log(`shutting down (${reason})`);
+    await cleanup2();
+    process.exit(0);
+  };
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGHUP", () => void shutdown("SIGHUP"));
+  process.stdin.on("end", () => void shutdown("stdin closed"));
+  process.on("uncaughtException", (error2) => log(`uncaught exception: ${error2.stack ?? String(error2)}`));
+  process.on("unhandledRejection", (error2) => log(`unhandled rejection: ${String(error2)}`));
+  const transport = new StdioServerTransport();
+  transport.onclose = () => void shutdown("transport closed");
+  await server.connect(transport);
+  log(
+    `pi-delegate ${VERSION} bridge ready (${config2.daemon === "auto" ? `daemon at ${config2.socketPath}` : "in-process"}, session ${ctx.claudeSession ?? "-"})`
+  );
+}
+if (process.argv.includes("--daemon")) await runDaemon(VERSION);
+else await runBridge();

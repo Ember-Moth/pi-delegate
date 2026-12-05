@@ -2,6 +2,7 @@ import { createWriteStream, type WriteStream } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
+import { progressPath } from "./autopilot.ts";
 import { type BridgeConfig, POLICY_PREFIX, REPORT_TOOL, scrubEnvironment } from "./config.ts";
 import { git } from "./git.ts";
 import { budgetSteer, buildSystemAppend, leadSteer, type PromptContext } from "./prompt.ts";
@@ -26,6 +27,8 @@ const RECENT_LIMIT = 30;
 const BUDGET_GRACE_TURNS = 3;
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
 const WRITE_TOOLS = new Set(["write", "edit"]);
+/** Tools registered by the pi extension for team members (always allowed in team jobs). */
+export const TEAM_TOOLS = ["team_board", "team_add_task", "team_send", "team_note"];
 
 type StopKind = "user" | "timeout" | "budget";
 
@@ -40,7 +43,12 @@ export interface JobDeps {
   worktrees: Worktrees;
   owner: JobOwner;
   log: (message: string) => void;
-  /** Called once when the job reaches a terminal state. */
+  /**
+   * Called once when the job's outcome is final, before waiters are woken, so
+   * follow-up work (an autopilot round, a team update) is visible to them.
+   */
+  onFinished: (job: Job) => Promise<void>;
+  /** Called once after the job reached a terminal state and waiters were woken. */
   onSettled: (job: Job) => void;
 }
 
@@ -123,6 +131,9 @@ export class Job {
   private error: string | undefined;
   private stderrTail: string | undefined;
   private worktree: WorktreeRecord | undefined;
+  private next: string | undefined;
+  private chainEnd: string | undefined;
+  private checkpointTimer: NodeJS.Timeout | undefined;
   private stopRequest: { kind: StopKind; reason: string } | undefined;
   private budgetSteeredAtTurn: number | undefined;
   private costUnknownWarned = false;
@@ -238,8 +249,21 @@ export class Job {
       lastAssistantText: this.lastAssistantText,
       stderrTail: this.stderrTail,
       worktree: this.worktree ? { ...this.worktree } : undefined,
+      next: this.next,
+      chainEnd: this.chainEnd,
       paths: this.paths,
     };
+  }
+
+  /** Record the next autopilot round, or why the chain ended. */
+  async setChain(next: string | undefined, chainEnd: string | undefined): Promise<void> {
+    this.next = next;
+    this.chainEnd = chainEnd;
+    await this.persist();
+  }
+
+  get owner(): JobOwner {
+    return this.deps.owner;
   }
 
   /** Write the initial record while the job waits in the queue. */
@@ -275,7 +299,12 @@ export class Job {
       const context: PromptContext = {
         canWrite: writable,
         bash: this.spec.tools.includes("bash") ? (writable ? "full" : "read-only") : "none",
-        worktree: this.worktree ? { branch: this.worktree.branch } : undefined,
+        worktree: this.worktree
+          ? { branch: this.worktree.branch }
+          : this.spec.team && writable
+            ? { branch: `the team's member branch` }
+            : undefined,
+        progressPath: this.spec.team ? undefined : progressPath(config, this.rootId),
       };
       const systemFile = join(this.paths.dir, "system.md");
       await writeFile(systemFile, buildSystemAppend(this.spec, context));
@@ -293,6 +322,7 @@ export class Job {
       this.activity = "starting pi";
       proc.start();
       void this.persist();
+      this.startCheckpoints();
 
       const state = await proc.request<Record<string, unknown>>({ type: "get_state" }, config.startupTimeoutMs);
       this.applyState(state);
@@ -413,12 +443,17 @@ export class Job {
   /** Bridge shutdown: end the process without collecting anything. */
   kill(): void {
     if (this.isTerminal) return;
-    this.stopRequest ??= { kind: "user", reason: "bridge shut down" };
+    this.stopRequest ??= { kind: "user", reason: "pi-delegate shut down" };
     this.proc?.kill();
     if (!this.proc) void this.finish();
   }
 
   private async prepareWorkspace(): Promise<{ cwd: string; writeRoots: string[]; extraWritable: string[] }> {
+    if (this.spec.team) {
+      // The team prepared the member's worktree; it is the member's only writable place.
+      const { writeRoots, extraWritable } = this.spec.team;
+      return { cwd: this.spec.cwd, writeRoots: [...writeRoots, tmpdir()], extraWritable };
+    }
     if (this.spec.isolation !== "worktree") {
       // In place, git commands in a subdirectory still need the repository's .git.
       const repo = canWrite(this.spec.tools) ? await repoRootOf(this.spec.cwd) : undefined;
@@ -466,7 +501,7 @@ export class Job {
 
   private buildArgs(systemFile: string): string[] {
     const { config } = this.deps;
-    const tools = [...new Set([...this.spec.tools, REPORT_TOOL])];
+    const tools = [...new Set([...this.spec.tools, REPORT_TOOL, ...(this.spec.team ? TEAM_TOOLS : [])])];
     const label = this.spec.name ? `delegate ${this.id}: ${this.spec.name}` : `delegate ${this.id}`;
     const args = ["--session-dir", config.sessionsDir];
     if (this.spec.resumeSession) args.push("--session", this.spec.resumeSession);
@@ -490,14 +525,21 @@ export class Job {
     env.PATH = [env.PATH, dirname(process.execPath)].filter(Boolean).join(delimiter);
     env.PI_DELEGATE = "1";
     env.PI_DELEGATE_JOB_ID = this.id;
+    if (this.spec.team) {
+      env.PI_DELEGATE_TEAM_ID = this.spec.team.teamId;
+      env.PI_DELEGATE_MEMBER = this.spec.team.member;
+      env.PI_DELEGATE_MEMBER_TOKEN = this.spec.team.token;
+      env.PI_DELEGATE_SOCKET = this.spec.team.socket;
+    }
     env.PI_DELEGATE_POLICY = JSON.stringify({
       writeRoots,
       bash: writable ? "full" : "read-only",
-      isolated: this.spec.isolation === "worktree",
+      isolated: this.spec.isolation === "worktree" || this.spec.team !== undefined,
       protectSecrets: config.protectSecrets,
       askTimeoutMs: config.uiTimeoutMs,
       sandbox: config.sandbox,
       extraWritable,
+      denyRead: [config.tokenPath],
     });
     return env;
   }
@@ -737,8 +779,26 @@ export class Job {
     return this.finishing;
   }
 
+  /** Periodically commit a worktree job's progress so a crash or reboot loses little. */
+  private startCheckpoints(): void {
+    const minutes = this.deps.config.checkpointMinutes;
+    if (!this.worktree || minutes <= 0) return;
+    this.checkpointTimer = setInterval(() => {
+      const record = this.worktree;
+      if (!record || this.finishing || this.isTerminal) return;
+      this.deps.worktrees
+        .checkpoint(record, this.id)
+        .then((committed) => {
+          if (committed) this.pushRecent({ kind: "notice", text: "checkpoint committed" });
+        })
+        .catch((error: unknown) => this.deps.log(`job ${this.id}: checkpoint failed: ${String(error)}`));
+    }, minutes * 60_000);
+    this.checkpointTimer.unref();
+  }
+
   private async doFinish(): Promise<void> {
     clearTimeout(this.timeoutTimer);
+    clearInterval(this.checkpointTimer);
     const proc = this.proc;
     if (proc && !proc.exited && this.state !== "starting") {
       this.setActivity("collecting results");
@@ -780,6 +840,11 @@ export class Job {
     await this.persist();
     await Promise.all([closeStream(this.events), closeStream(this.stderr)]);
     this.deps.log(`job ${this.id}: ${this.state}${this.error ? ` (${oneLine(this.error, 200)})` : ""}`);
+    try {
+      await this.deps.onFinished(this);
+    } catch (error) {
+      this.deps.log(`job ${this.id}: onFinished failed: ${String(error)}`);
+    }
     this.notify();
     this.deps.onSettled(this);
   }
