@@ -142,6 +142,44 @@ describe("daemon", () => {
     }
   });
 
+  test("after a crash, members of a stopped team no longer count as working", async () => {
+    const home = tempDir();
+    const first = await startBridge({ home, env, keepDaemon: true });
+    const created = await first.call("pi_team_create", {
+      goal: "Stopped before the crash",
+      cwd: repo(),
+      members: [{ name: "wes", profile: "worker" }],
+      tasks: [{ title: "Interrupted", description: "[scenario:slow]" }],
+    });
+    const id = /team-\w{6}/.exec(created.text)[0];
+    const team = () => JSON.parse(readFileSync(join(home, "teams", id, "team.json"), "utf8"));
+    await until(() => team().members[0].currentJob, "the member works");
+    await first.call("pi_team_stop", { team_id: id, reason: "enough for today" });
+    assert.ok(team().members[0].currentJob, "without now, running work goes on");
+    await first.close();
+    await killDaemonHard(home);
+
+    const second = await startBridge({ home, env });
+    try {
+      await second.call("pi_team_status", { team_id: id });
+      const { status, statusReason, members, tasks } = team();
+      assert.deepEqual([status, statusReason], ["stopped", "enough for today"], "still stopped, not paused");
+      assert.equal(members[0].status, "stopped");
+      assert.equal(members[0].currentJob, undefined);
+      assert.equal(tasks[0].status, "pending");
+      assert.match(tasks[0].notes.at(-1).text, /interrupted when pi-delegate stopped/);
+
+      // It can be resumed (and its member works again), and merged.
+      await second.call("pi_team_tasks", { team_id: id, update: [{ id: "T1", description: "[scenario:ok]" }] });
+      await second.call("pi_team_resume", { team_id: id });
+      await until(() => team().status === "completed", "the resumed team completes");
+      const merged = await second.call("pi_team_merge", { team_id: id, action: "discard" });
+      assert.equal(merged.isError, false, merged.text);
+    } finally {
+      await second.close();
+    }
+  });
+
   test("resuming a recovered team twice at once starts its task once", async () => {
     const home = tempDir();
     const first = await startBridge({ home, env, keepDaemon: true });

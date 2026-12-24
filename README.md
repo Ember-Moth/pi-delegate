@@ -107,7 +107,7 @@ Jobs and teams run in a background daemon, not inside Claude Code: closing Claud
 - When the plugin is updated or `PI_DELEGATE_*` settings change, an idle daemon is replaced automatically; a busy one keeps serving (results carry a note) until its work is done.
 - When work finishes or needs Claude, Claude is woken automatically (see [Claude Code hooks](#claude-code-hooks)).
 - Running worktree jobs are committed every 10 minutes (`PI_DELEGATE_CHECKPOINT_MIN`), and every autopilot round ends with a commit.
-- After a crash or reboot, jobs that were running are marked `interrupted` and their worktree work is committed; continue them with `pi_follow_up`. Teams that were working are paused; continue with `pi_team_resume`.
+- After a crash or reboot, jobs that were running are marked `interrupted` and their worktree work is committed; continue them with `pi_follow_up`. Teams that were working are paused, and stopped ones stay stopped; continue with `pi_team_resume`.
 - While work runs, macOS is kept from idle sleep (`caffeinate -i`; closing the lid still sleeps). Long jobs, chains, and teams send desktop notifications when they finish or need you.
 - The socket and its client token (`~/.pi-delegate/daemon.token`) are readable only by you, and pi's sandbox cannot read the token.
 - `PI_DELEGATE_DAEMON=0` runs jobs inside the bridge instead; they then stop with the Claude Code session.

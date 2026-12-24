@@ -107,7 +107,7 @@ claude plugin update pi-delegate@pi-delegate
 - 插件更新或 `PI_DELEGATE_*` 设置变化时，空闲的守护进程会自动替换；忙碌的会继续服务（结果里会附一条说明），等手头的工作做完再换。
 - 工作完成或需要 Claude 处理时，会自动唤醒 Claude（见 [Claude Code hooks](#claude-code-hooks)）。
 - 正在运行的 worktree 任务每 10 分钟自动提交一次存档（`PI_DELEGATE_CHECKPOINT_MIN`），每一轮自动续跑结束时也会提交。
-- 崩溃或重启之后，原本在运行的任务会标记为 `interrupted`，它们 worktree 里的工作会被提交，用 `pi_follow_up` 接着做；原本在工作的团队会暂停，用 `pi_team_resume` 继续。
+- 崩溃或重启之后，原本在运行的任务会标记为 `interrupted`，它们 worktree 里的工作会被提交，用 `pi_follow_up` 接着做；原本在工作的团队会暂停，已停止的保持停止，用 `pi_team_resume` 继续。
 - 有任务在跑时，macOS 不会进入闲置睡眠（`caffeinate -i`；合盖仍会睡眠）。长任务、续跑链和团队在完成或需要你处理时会发桌面通知。
 - socket 和它的客户端令牌（`~/.pi-delegate/daemon.token`）只有你能读，pi 的沙箱读不到这个令牌。
 - `PI_DELEGATE_DAEMON=0` 改为在 bridge 进程内运行任务，此时任务会随 Claude Code 会话结束而停止。

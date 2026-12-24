@@ -510,11 +510,13 @@ export class TeamManager {
     if (changed && this.teams.has(team.id)) await this.persist(team);
   }
 
-  /** Teams whose host died: pause them so the lead can resume. */
+  /** Teams whose host died: free their members, and pause active teams so the lead can resume. */
   async recoverInterrupted(): Promise<string[]> {
     const recovered: string[] = [];
     for (const team of await this.list()) {
-      if (team.status !== "active" || this.teams.has(team.id)) continue;
+      // In a stopped team, members may still have been finishing their tasks.
+      const interrupted = team.status === "active" || team.members.some((m) => m.status === "working");
+      if (!interrupted || this.teams.has(team.id)) continue;
       if (team.owner.hostPid !== process.pid && hostAlive(team.owner.hostPid)) continue;
       for (const member of team.members) {
         if (member.currentTask) {
@@ -530,11 +532,13 @@ export class TeamManager {
         }
         member.currentJob = undefined;
         member.currentTask = undefined;
-        member.status = "idle";
+        member.status = team.status === "stopped" ? "stopped" : "idle";
       }
-      team.status = "paused";
-      team.statusReason =
-        "pi-delegate stopped while the team was working (crash, reboot, or daemon exit); resume it with pi_team_resume";
+      if (team.status === "active") {
+        team.status = "paused";
+        team.statusReason =
+          "pi-delegate stopped while the team was working (crash, reboot, or daemon exit); resume it with pi_team_resume";
+      }
       team.updatedAt = Date.now();
       await mkdir(join(this.config.teamsDir, team.id), { recursive: true });
       await writeFile(join(this.config.teamsDir, team.id, "team.json"), `${JSON.stringify(team, null, 2)}\n`);
