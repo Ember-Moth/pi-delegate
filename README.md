@@ -186,6 +186,8 @@ A job that can edit files (`edit` or `write` in its tools) runs in a git worktre
    - `keep_branch` removes the worktree directory and keeps the branch for a manual merge.
    - `discard` deletes both.
 
+   Edits and commits you made in the worktree after the job ended are committed and included in `apply` and `keep_branch`. The same goes for the integration worktree of a team and `pi_team_merge`.
+
 Your own uncommitted changes are part of the snapshot, not of the diff, so applying the result never duplicates them. Outside a git repository, write-capable jobs change files in place (the result says so); set `PI_DELEGATE_WRITE_ISOLATION=require` to refuse those instead. Git LFS files are checked out when `git-lfs` is installed. Worktree creation and merges are serialized per repository.
 
 ## Talking to a running job

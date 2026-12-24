@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 import type { BridgeConfig } from "./config.ts";
@@ -20,7 +20,7 @@ import {
   type ThinkingLevel,
   type WorktreeRecord,
 } from "./types.ts";
-import { type ApplyResult, real, repoRootOf, summarize, type Worktrees } from "./worktree.ts";
+import { type ApplyResult, real, repoRootOf, type Worktrees } from "./worktree.ts";
 
 const TEAM_ID = /^team-[a-z0-9]{6,}$/;
 const MEMBER_NAME = /^[a-z][a-z0-9-]{0,23}$/;
@@ -408,14 +408,18 @@ export class TeamManager {
       base: team.base,
       origin: team.base,
       subdir: team.subdir,
-      deps: { mode: "none", dirs: [], failed: [] },
+      deps: { mode: this.config.worktreeDeps, dirs: this.linkedDependencies(team), failed: [] },
       status: "active",
       head: team.head,
-      changes: await summarize(team.repoRoot, team.base, team.head),
       snapshot: { trackedChanges: false, untrackedFiles: 0, skipped: [] },
       createdAt: team.createdAt,
       updatedAt: Date.now(),
     };
+    if (action !== "discard") {
+      // The lead may have edited or committed in the integration worktree.
+      await this.worktrees.refresh(record, `${team.id}: changes made by the lead`);
+      team.head = record.head ?? team.head;
+    }
     let apply: ApplyResult | undefined;
     let message: string;
     if (action === "apply") {
@@ -919,6 +923,13 @@ export class TeamManager {
   private async abortTaskJob(team: TeamRecord, task: TeamTask, reason: string): Promise<void> {
     const member = team.members.find((m) => m.currentTask === task.id);
     if (member?.currentJob) await this.manager.abort(member.currentJob, reason);
+  }
+
+  /** Dependency directories symlinked into the integration worktree (PI_DELEGATE_WORKTREE_DEPS=link). */
+  private linkedDependencies(team: TeamRecord): string[] {
+    return ["", team.subdir]
+      .flatMap((dir) => this.config.worktreeDepDirs.map((name) => join(dir, name)))
+      .filter((path) => lstatSync(join(team.worktree, path), { throwIfNoEntry: false })?.isSymbolicLink());
   }
 
   private async removeMemberWorktrees(team: TeamRecord): Promise<void> {

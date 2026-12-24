@@ -229,12 +229,13 @@ export class JobManager {
     const worktree = await this.worktrees.load(rootId);
     if (!worktree) throw new Error(`the worktree of job ${rootId} was not found`);
     if (worktree.status !== "active") throw new Error(`the worktree of job ${rootId} was already ${worktree.status}`);
-    if (!worktree.head) await this.worktrees.commitRun(worktree, record.id, "uncommitted changes");
-
     if (action === "discard") {
       await this.worktrees.remove(worktree, false, "discarded");
       return { record, action, message: `Discarded the worktree and branch ${worktree.branch}.` };
     }
+    // The lead may have edited or committed in the worktree since the job ended.
+    await this.worktrees.refresh(worktree, `pi-delegate ${record.id}: changes made after the job`);
+    await this.worktrees.save(worktree);
     if (action === "keep_branch") {
       await this.worktrees.remove(worktree, true, "kept");
       return {

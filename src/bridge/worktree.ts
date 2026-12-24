@@ -55,6 +55,11 @@ export async function summarize(cwd: string, base: string, head: string): Promis
   return { files, insertions, deletions };
 }
 
+/** Files with unresolved merge conflicts in the index of a work tree. */
+export async function unmergedFiles(cwd: string): Promise<string[]> {
+  return (await git(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"])).stdout.split("\0").filter(Boolean);
+}
+
 /**
  * Git worktrees that isolate write-capable jobs. One worktree per job
  * conversation (root job id), on branch pi-delegate/<rootId>, created from
@@ -156,17 +161,60 @@ export class Worktrees {
   /** Commit whatever the job left in the worktree and refresh the change summary. */
   async commitRun(record: WorktreeRecord, jobId: string, message: string): Promise<WorktreeRecord> {
     if (!existsSync(record.path)) throw new Error(`worktree is missing: ${record.path}`);
+    record.head = await this.commitAll(record, `pi-delegate ${jobId}: ${message}`);
+    record.changes = await summarize(record.path, record.base, record.head);
+    await this.save(record);
+    return record;
+  }
+
+  /**
+   * Bring the record up to date before the worktree is merged and removed:
+   * commit what was edited there since the last job, and take the current
+   * commit as the head. Without the directory, the branch holds the work.
+   * Does not save the record.
+   */
+  async refresh(record: WorktreeRecord, message: string): Promise<void> {
+    await this.withLock(record.repoRoot, async () => {
+      const ref = `refs/heads/${record.branch}`;
+      const contains = async (head: string, commit: string) =>
+        (await git(record.repoRoot, ["merge-base", "--is-ancestor", commit, head], { allowFail: true })).code === 0;
+      const present = existsSync(record.path);
+      if (present) {
+        const conflicts = await unmergedFiles(record.path);
+        if (conflicts.length > 0) {
+          throw new Error(
+            `the worktree has unresolved merge conflicts in ${conflicts.join(", ")}; resolve and git add them in ${record.path} first`,
+          );
+        }
+        record.head = await this.commitAll(record, message);
+      }
+      const tip = (
+        await git(record.repoRoot, ["rev-parse", "--verify", "--quiet", ref], { allowFail: true })
+      ).stdout.trim();
+      if (!present && tip && !(record.head && (await contains(record.head, tip)))) record.head = tip;
+      const { head } = record;
+      if (!head) throw new Error(`the worktree ${record.path} and its branch ${record.branch} are gone`);
+      if (tip !== head) {
+        // Another commit or branch was checked out in the worktree.
+        if (tip && !(await contains(head, tip))) {
+          throw new Error(
+            `the worktree is at ${head.slice(0, 10)}, which does not contain branch ${record.branch}; check that branch out in ${record.path} (or merge it) first`,
+          );
+        }
+        await git(record.repoRoot, ["update-ref", ref, head]);
+      }
+      record.changes = await summarize(record.repoRoot, record.base, head);
+    });
+  }
+
+  /** Commit everything in the worktree, if there is anything to commit. Returns its HEAD. */
+  private async commitAll(record: WorktreeRecord, message: string): Promise<string> {
     await git(record.path, ["add", "-A"]);
     // Symlinked dependency directories are not matched by "dir/" ignore patterns; never commit them.
     for (const dir of record.deps.dirs) await git(record.path, ["reset", "--quiet", "--", dir], { allowFail: true });
     const staged = await git(record.path, ["diff", "--cached", "--quiet"], { allowFail: true });
-    if (staged.code !== 0) {
-      await git(record.path, ["commit", "--quiet", "--no-verify", "-m", `pi-delegate ${jobId}: ${message}`]);
-    }
-    record.head = await gitText(record.path, ["rev-parse", "HEAD"]);
-    record.changes = await summarize(record.path, record.base, record.head);
-    await this.save(record);
-    return record;
+    if (staged.code !== 0) await git(record.path, ["commit", "--quiet", "--no-verify", "-m", message]);
+    return gitText(record.path, ["rev-parse", "HEAD"]);
   }
 
   /**
@@ -226,9 +274,7 @@ export class Worktrees {
         input: patch,
         allowFail: true,
       });
-      const unmerged = (await gitText(record.repoRoot, ["diff", "--name-only", "--diff-filter=U"]))
-        .split("\n")
-        .filter(Boolean);
+      const unmerged = await unmergedFiles(record.repoRoot);
       if (threeWay.code === 0) {
         await this.remove(record, false, "merged");
         return {

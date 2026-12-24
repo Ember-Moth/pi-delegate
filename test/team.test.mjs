@@ -1,7 +1,7 @@
 // Teams (fake pi acting as members, real git): scheduling, integration, messages, planning, conflicts, merge.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { FAKE_PI, readLog, startBridge, tempDir } from "./helpers.mjs";
@@ -35,6 +35,8 @@ function repo() {
 }
 
 const teamIdFrom = (text) => /\b(team-[a-z0-9]{6})\b/.exec(text)[1];
+
+const teamRecord = (bridge, id) => JSON.parse(readFileSync(join(bridge.home, "teams", id, "team.json"), "utf8"));
 
 /** Poll pi_team_status (with wait_s) until `predicate(text)` holds. */
 async function waitFor(bridge, teamId, predicate, rounds = 40) {
@@ -255,6 +257,55 @@ describe("teams", () => {
       assert.match(git(cwd, "branch", "--list", "pi-team/*"), /integration/);
       const twice = await bridge.call("pi_team_merge", { team_id: id, action: "discard" });
       assert.equal(twice.isError, true);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("the lead's edits in the integration worktree are part of the merge", async () => {
+    const { env } = setup();
+    const bridge = await startBridge({ env });
+    try {
+      const cwd = repo();
+      const created = await bridge.call("pi_team_create", {
+        goal: "One file",
+        cwd,
+        members: [{ name: "wes", profile: "worker" }],
+        tasks: [{ title: "A [scenario:team-edit:a.txt]" }],
+      });
+      const id = teamIdFrom(created.text);
+      await waitFor(bridge, id, (text) => /· completed ·/.test(text));
+      const { worktree } = teamRecord(bridge, id);
+      writeFileSync(join(worktree, "committed-fix.txt"), "by the lead\n");
+      git(worktree, "add", "-A");
+      git(worktree, "commit", "-q", "-m", "lead");
+      writeFileSync(join(worktree, "review-fix.txt"), "by the lead\n");
+      const merged = await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
+      assert.equal(merged.isError, false, merged.text);
+      for (const file of ["a.txt", "committed-fix.txt", "review-fix.txt"]) assert.ok(existsSync(join(cwd, file)), file);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("symlinked dependency directories are not taken for the lead's edits", async () => {
+    const bridge = await startBridge({ env: { ...setup().env, PI_DELEGATE_WORKTREE_DEPS: "link" } });
+    try {
+      const cwd = repo();
+      writeFileSync(join(cwd, ".gitignore"), "node_modules/\n"); // does not match a symlink
+      git(cwd, "add", "-A");
+      git(cwd, "commit", "-q", "-m", "ignore");
+      mkdirSync(join(cwd, "node_modules"));
+      const created = await bridge.call("pi_team_create", {
+        goal: "Read only",
+        cwd,
+        members: [{ name: "rita", profile: "reviewer" }],
+        tasks: [{ title: "Review [scenario:ok]", assignee: "rita" }],
+      });
+      const id = teamIdFrom(created.text);
+      await waitFor(bridge, id, (text) => /· completed ·/.test(text));
+      const merged = await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
+      assert.match(merged.text, /made no changes/);
     } finally {
       await bridge.close();
     }

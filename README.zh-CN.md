@@ -186,6 +186,8 @@ model: [openai-codex/gpt-6.1-terra, openai/gpt-6.1-terra, anthropic/claude-haiku
    - `keep_branch`：删除 worktree 目录，保留分支供手动合并。
    - `discard`：两者都删除。
 
+   任务结束后你在 worktree 里做的修改和提交，会一并提交并包含在 `apply` 和 `keep_branch` 的结果里。团队的集成 worktree 和 `pi_team_merge` 也是如此。
+
 你自己的未提交改动属于快照而不属于 diff，所以应用结果时不会重复。不在 git 仓库里时，可写任务直接改原文件（结果中会注明）；设置 `PI_DELEGATE_WRITE_ISOLATION=require` 则拒绝这类任务。装了 `git-lfs` 时会检出 LFS 文件。worktree 的创建和合并按仓库串行执行。
 
 ## 和运行中的任务交互

@@ -1,7 +1,16 @@
 // Worktree isolation and pi_merge against real git repositories (fake pi).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { FAKE_PI, jobIdFrom, readLog, startBridge, tempDir } from "./helpers.mjs";
@@ -164,6 +173,83 @@ describe("worktree isolation", () => {
     assert.match(kept.text, new RegExp(`kept branch pi-delegate/${id}`));
     assert.equal(existsSync(startOf(id).cwd), false);
     assert.match(git(repo, "log", "--oneline", `pi-delegate/${id}`), new RegExp(`pi-delegate ${id}`));
+  });
+
+  test("edits and commits made in the worktree after the job are merged too", async () => {
+    for (const action of ["apply", "keep_branch"]) {
+      const repo = makeRepo();
+      const { text } = await bridge.call("pi_run", {
+        task: "[scenario:edit]",
+        cwd: repo,
+        profile: "worker",
+        wait_s: 20,
+      });
+      const id = jobIdFrom(text);
+      const worktree = startOf(id).cwd;
+      writeFileSync(join(worktree, "committed-fix.txt"), "committed by hand\n");
+      git(worktree, "add", "committed-fix.txt");
+      git(worktree, "commit", "-q", "-m", "manual fix");
+      writeFileSync(join(worktree, "review-fix.txt"), "not committed\n");
+      writeFileSync(join(worktree, "math.js"), "export const add = (a, b) => b + a;\n");
+
+      const merged = await bridge.call("pi_merge", { job_id: id, action });
+      assert.equal(merged.isError, false, merged.text);
+      assert.equal(existsSync(worktree), false);
+      const read =
+        action === "apply"
+          ? (file) => readFileSync(join(repo, file), "utf8").trim()
+          : (file) => git(repo, "show", `pi-delegate/${id}:${file}`);
+      assert.equal(read("review-fix.txt"), "not committed", action);
+      assert.equal(read("committed-fix.txt"), "committed by hand", action);
+      assert.equal(read("math.js"), "export const add = (a, b) => b + a;", action);
+      if (action === "apply") {
+        for (const file of ["review-fix.txt", "committed-fix.txt", "NOTES.md"]) {
+          assert.match(merged.text, new RegExp(`A ${file}`), "listed");
+        }
+      }
+    }
+  });
+
+  test("a job can still be merged from its branch when the worktree directory is gone", async () => {
+    const repo = makeRepo();
+    const { text } = await bridge.call("pi_run", { task: "[scenario:edit]", cwd: repo, profile: "worker", wait_s: 20 });
+    const id = jobIdFrom(text);
+    const worktree = startOf(id).cwd;
+    writeFileSync(join(worktree, "committed-fix.txt"), "committed by hand\n");
+    git(worktree, "add", "committed-fix.txt");
+    git(worktree, "commit", "-q", "-m", "manual fix");
+    rmSync(worktree, { recursive: true });
+    const merged = await bridge.call("pi_merge", { job_id: id, action: "apply" });
+    assert.match(merged.text, /Applied to the working tree/);
+    assert.ok(existsSync(join(repo, "NOTES.md")));
+    assert.ok(existsSync(join(repo, "committed-fix.txt")));
+  });
+
+  test("pi_merge refuses to drop work it cannot see or conflicts nobody resolved", async () => {
+    const repo = makeRepo();
+    const { text } = await bridge.call("pi_run", { task: "[scenario:edit]", cwd: repo, profile: "worker", wait_s: 20 });
+    const id = jobIdFrom(text);
+    const worktree = startOf(id).cwd;
+    // Somebody looked at another commit in the worktree: the job's work is only on its branch.
+    git(worktree, "checkout", "-q", "--detach", "HEAD~1");
+    const elsewhere = await bridge.call("pi_merge", { job_id: id, action: "apply" });
+    assert.equal(elsewhere.isError, true, elsewhere.text);
+    assert.match(elsewhere.text, new RegExp(`does not contain branch pi-delegate/${id}`));
+
+    git(worktree, "checkout", "-q", "-b", "other");
+    writeFileSync(join(worktree, "math.js"), "export const add = (a, b) => a * b;\n");
+    git(worktree, "commit", "-q", "-am", "other");
+    git(worktree, "checkout", "-q", `pi-delegate/${id}`);
+    assert.throws(() => git(worktree, "merge", "-q", "other"));
+    const conflicted = await bridge.call("pi_merge", { job_id: id, action: "apply" });
+    assert.equal(conflicted.isError, true, conflicted.text);
+    assert.match(conflicted.text, /unresolved merge conflicts in math\.js/);
+    assert.ok(existsSync(worktree), "nothing was removed");
+
+    git(worktree, "merge", "--abort");
+    const merged = await bridge.call("pi_merge", { job_id: id, action: "apply" });
+    assert.match(merged.text, /Applied to the working tree/);
+    assert.equal(readFileSync(join(repo, "math.js"), "utf8"), "export const add = (a, b) => a + b;\n");
   });
 
   test("write jobs outside a repository run in place; explicit worktree is refused", async () => {

@@ -24875,6 +24875,9 @@ async function summarize(cwd, base, head) {
   }
   return { files, insertions, deletions };
 }
+async function unmergedFiles(cwd) {
+  return (await git(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"])).stdout.split("\0").filter(Boolean);
+}
 var Worktrees = class {
   config;
   log;
@@ -24955,16 +24958,53 @@ var Worktrees = class {
   /** Commit whatever the job left in the worktree and refresh the change summary. */
   async commitRun(record2, jobId, message2) {
     if (!existsSync4(record2.path)) throw new Error(`worktree is missing: ${record2.path}`);
-    await git(record2.path, ["add", "-A"]);
-    for (const dir of record2.deps.dirs) await git(record2.path, ["reset", "--quiet", "--", dir], { allowFail: true });
-    const staged = await git(record2.path, ["diff", "--cached", "--quiet"], { allowFail: true });
-    if (staged.code !== 0) {
-      await git(record2.path, ["commit", "--quiet", "--no-verify", "-m", `pi-delegate ${jobId}: ${message2}`]);
-    }
-    record2.head = await gitText(record2.path, ["rev-parse", "HEAD"]);
+    record2.head = await this.commitAll(record2, `pi-delegate ${jobId}: ${message2}`);
     record2.changes = await summarize(record2.path, record2.base, record2.head);
     await this.save(record2);
     return record2;
+  }
+  /**
+   * Bring the record up to date before the worktree is merged and removed:
+   * commit what was edited there since the last job, and take the current
+   * commit as the head. Without the directory, the branch holds the work.
+   * Does not save the record.
+   */
+  async refresh(record2, message2) {
+    await this.withLock(record2.repoRoot, async () => {
+      const ref = `refs/heads/${record2.branch}`;
+      const contains = async (head2, commit) => (await git(record2.repoRoot, ["merge-base", "--is-ancestor", commit, head2], { allowFail: true })).code === 0;
+      const present = existsSync4(record2.path);
+      if (present) {
+        const conflicts = await unmergedFiles(record2.path);
+        if (conflicts.length > 0) {
+          throw new Error(
+            `the worktree has unresolved merge conflicts in ${conflicts.join(", ")}; resolve and git add them in ${record2.path} first`
+          );
+        }
+        record2.head = await this.commitAll(record2, message2);
+      }
+      const tip = (await git(record2.repoRoot, ["rev-parse", "--verify", "--quiet", ref], { allowFail: true })).stdout.trim();
+      if (!present && tip && !(record2.head && await contains(record2.head, tip))) record2.head = tip;
+      const { head } = record2;
+      if (!head) throw new Error(`the worktree ${record2.path} and its branch ${record2.branch} are gone`);
+      if (tip !== head) {
+        if (tip && !await contains(head, tip)) {
+          throw new Error(
+            `the worktree is at ${head.slice(0, 10)}, which does not contain branch ${record2.branch}; check that branch out in ${record2.path} (or merge it) first`
+          );
+        }
+        await git(record2.repoRoot, ["update-ref", ref, head]);
+      }
+      record2.changes = await summarize(record2.repoRoot, record2.base, head);
+    });
+  }
+  /** Commit everything in the worktree, if there is anything to commit. Returns its HEAD. */
+  async commitAll(record2, message2) {
+    await git(record2.path, ["add", "-A"]);
+    for (const dir of record2.deps.dirs) await git(record2.path, ["reset", "--quiet", "--", dir], { allowFail: true });
+    const staged = await git(record2.path, ["diff", "--cached", "--quiet"], { allowFail: true });
+    if (staged.code !== 0) await git(record2.path, ["commit", "--quiet", "--no-verify", "-m", message2]);
+    return gitText(record2.path, ["rev-parse", "HEAD"]);
   }
   /**
    * Commit the worktree's current state while a job is still running. Best
@@ -25021,7 +25061,7 @@ var Worktrees = class {
         input: patch,
         allowFail: true
       });
-      const unmerged = (await gitText(record2.repoRoot, ["diff", "--name-only", "--diff-filter=U"])).split("\n").filter(Boolean);
+      const unmerged = await unmergedFiles(record2.repoRoot);
       if (threeWay.code === 0) {
         await this.remove(record2, false, "merged");
         return {
@@ -26173,11 +26213,12 @@ var JobManager = class {
     const worktree = await this.worktrees.load(rootId);
     if (!worktree) throw new Error(`the worktree of job ${rootId} was not found`);
     if (worktree.status !== "active") throw new Error(`the worktree of job ${rootId} was already ${worktree.status}`);
-    if (!worktree.head) await this.worktrees.commitRun(worktree, record2.id, "uncommitted changes");
     if (action === "discard") {
       await this.worktrees.remove(worktree, false, "discarded");
       return { record: record2, action, message: `Discarded the worktree and branch ${worktree.branch}.` };
     }
+    await this.worktrees.refresh(worktree, `pi-delegate ${record2.id}: changes made after the job`);
+    await this.worktrees.save(worktree);
     if (action === "keep_branch") {
       await this.worktrees.remove(worktree, true, "kept");
       return {
@@ -26729,7 +26770,7 @@ async function buildSpec(args, config2, projectDir) {
 
 // src/bridge/team.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { existsSync as existsSync8 } from "node:fs";
+import { existsSync as existsSync8, lstatSync as lstatSync2 } from "node:fs";
 import { mkdir as mkdir4, readdir as readdir4, readFile as readFile6, rm as rm3, writeFile as writeFile4 } from "node:fs/promises";
 import { basename as basename3, join as join10, relative as relative3 } from "node:path";
 var TEAM_ID = /^team-[a-z0-9]{6,}$/;
@@ -27030,14 +27071,17 @@ var TeamManager = class {
       base: team.base,
       origin: team.base,
       subdir: team.subdir,
-      deps: { mode: "none", dirs: [], failed: [] },
+      deps: { mode: this.config.worktreeDeps, dirs: this.linkedDependencies(team), failed: [] },
       status: "active",
       head: team.head,
-      changes: await summarize(team.repoRoot, team.base, team.head),
       snapshot: { trackedChanges: false, untrackedFiles: 0, skipped: [] },
       createdAt: team.createdAt,
       updatedAt: Date.now()
     };
+    if (action !== "discard") {
+      await this.worktrees.refresh(record2, `${team.id}: changes made by the lead`);
+      team.head = record2.head ?? team.head;
+    }
     let apply;
     let message2;
     if (action === "apply") {
@@ -27465,6 +27509,10 @@ var TeamManager = class {
   async abortTaskJob(team, task, reason) {
     const member = team.members.find((m) => m.currentTask === task.id);
     if (member?.currentJob) await this.manager.abort(member.currentJob, reason);
+  }
+  /** Dependency directories symlinked into the integration worktree (PI_DELEGATE_WORKTREE_DEPS=link). */
+  linkedDependencies(team) {
+    return ["", team.subdir].flatMap((dir) => this.config.worktreeDepDirs.map((name) => join10(dir, name))).filter((path) => lstatSync2(join10(team.worktree, path), { throwIfNoEntry: false })?.isSymbolicLink());
   }
   async removeMemberWorktrees(team) {
     for (const member of team.members) {

@@ -79,7 +79,7 @@ A report is a claim, not a fact:
 Write-capable jobs (with `edit` or `write`) run in a git worktree on branch `pi-delegate/<job id>` by default, starting from HEAD plus your uncommitted changes. Your working tree is untouched until you merge:
 
 1. Review: the result shows the changed files and a `git diff <base> <branch>` command.
-2. Iterate if needed: `pi_follow_up` continues the same pi session in the same worktree ("the test for empty input fails; fix it").
+2. Iterate if needed: `pi_follow_up` continues the same pi session in the same worktree ("the test for empty input fails; fix it"). Small fixes you make yourself in the worktree are merged too; you need not commit them.
 3. Decide with `pi_merge`:
    - `apply`: patch the changes into the working tree (unstaged) and remove the worktree. On conflicts, resolve the markers in the listed files.
    - `keep_branch`: keep the branch for a manual merge.
