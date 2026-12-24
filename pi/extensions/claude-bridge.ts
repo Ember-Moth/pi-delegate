@@ -6,7 +6,8 @@
  * - Before pi settles, reminds it (at most twice per run) when it tries to
  *   finish without calling `report_result`.
  * - Applies the tool policy in PI_DELEGATE_POLICY (see policy.ts): blocks
- *   some calls, and asks the lead agent (through an RPC dialog) about others.
+ *   some calls, asks the lead agent (through an RPC dialog) about others, and
+ *   removes lines of secret files from grep results.
  * - Runs bash in an OS sandbox (see sandbox.ts) when the platform supports it.
  * - For team members (PI_DELEGATE_TEAM_ID): team_board, team_add_task,
  *   team_send, and team_note, which call the pi-delegate host over its socket.
@@ -19,7 +20,7 @@ import { connect } from "node:net";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { createBashToolDefinition, defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { evaluateToolCall, parsePolicy } from "./policy.ts";
+import { evaluateToolCall, parsePolicy, redactSearch } from "./policy.ts";
 import { createSandbox } from "./sandbox.ts";
 
 export const REPORT_TOOL = "report_result";
@@ -246,6 +247,19 @@ export default function claudeBridge(pi: ExtensionAPI): void {
       return { block: true, reason: `${POLICY_PREFIX} the lead agent did not approve (${verdict.reason}).` };
     }
     return { block: true, reason: `${POLICY_PREFIX} ${verdict.reason}.` };
+  });
+
+  pi.on("tool_result", (event, ctx) => {
+    if (!policy || event.toolName !== "grep") return;
+    const redact = (text: string) => redactSearch(text, event.input, policy, ctx.cwd);
+    // The details of a truncated result repeat its text.
+    const details = event.details as { truncation?: { content: string } } | undefined;
+    return {
+      content: event.content.map((block) => (block.type === "text" ? { ...block, text: redact(block.text) } : block)),
+      details: details?.truncation
+        ? { ...details, truncation: { ...details.truncation, content: redact(details.truncation.content) } }
+        : details,
+    };
   });
 
   pi.on("before_agent_start", () => {

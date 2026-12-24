@@ -212,6 +212,8 @@ model: [openai-codex/gpt-6.1-terra, openai/gpt-6.1-terra, anthropic/claude-haiku
 | 不隔离的写任务                | 改变 git 状态的命令（`reset`、`checkout`、`stash`、`commit` 等）和递归删除，要先通过 `pi_respond` 问 Claude。                  |
 | worktree 里的写任务、团队成员 | 其余操作都允许。                                                                                                               |
 
+密钥规则同样覆盖 pi 的 `grep`（它不在沙箱里运行）：用路径或 glob 指定这类文件会被拦截；对目录搜索可以用，但结果会去掉来自这些文件的行并注明。`find` 和 `ls` 仍可能列出它们的文件名。
+
 被拦截的调用会作为警告出现在结果里，pi 也被告知不要绕过。单靠过滤只是护栏，不是安全边界（命令可以变着法写）；真正限制写入的是沙箱。完全不可信的任务请在容器里运行 pi（见 pi 的 `docs/containerization.md`）。
 
 ## 你的 pi 扩展

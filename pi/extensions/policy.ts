@@ -5,9 +5,10 @@
  * best-effort filter against mistakes, not a security boundary: shell
  * commands can always be obfuscated. Use a container for untrusted work.
  */
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export interface DelegatePolicy {
   /** Directories write/edit may change. */
@@ -72,6 +73,7 @@ function realish(path: string): string {
 export function resolveToolPath(input: string, cwd: string): string {
   let path = input.trim().replace(/^@/, "");
   if (path === "~" || path.startsWith("~/")) path = join(homedir(), path.slice(1));
+  else if (path.startsWith("file://")) path = fileURLToPath(path); // pi's tools accept file URLs
   return realish(resolve(cwd, path));
 }
 
@@ -101,6 +103,77 @@ function checkRead(path: string, policy: DelegatePolicy): Verdict {
   }
   const secret = policy.protectSecrets ? secretKind(path) : undefined;
   return secret ? { action: "deny", reason: `reading ${secret} (${path}) is not allowed` } : ALLOW;
+}
+
+/** The alternatives of a glob's braces: "*.{pem,key}" names "*.pem" and "*.key". */
+function expandBraces(glob: string): string[] {
+  let globs = [glob];
+  // Bounded: a glob with many groups would expand exponentially.
+  for (let round = 0; round < 8 && globs.length < 500; round++) {
+    globs = globs.flatMap((item) => {
+      const group = /\{([^{}]*)\}/.exec(item);
+      if (!group) return [item];
+      const [before, after] = [item.slice(0, group.index), item.slice(group.index + group[0].length)];
+      return (group[1] ?? "").split(",").map((choice) => before + choice + after);
+    });
+  }
+  return globs;
+}
+
+/**
+ * Check a content search (pi's grep runs outside the bash sandbox): its path,
+ * and the files its glob names. Broader searches are allowed; redactSearch
+ * removes what they find in secret files.
+ */
+function checkSearch(input: Record<string, unknown>, policy: DelegatePolicy, cwd: string): Verdict {
+  const root = resolveToolPath(typeof input.path === "string" && input.path ? input.path : ".", cwd);
+  const verdict = checkRead(root, policy);
+  if (verdict.action !== "allow" || typeof input.glob !== "string" || input.glob.startsWith("!")) return verdict;
+  for (const glob of expandBraces(input.glob)) {
+    const name = glob
+      .replace(/\[([^\]!^])\]|\\(.)/g, "$1$2") // [.]env and \.env are .env
+      .replace(/(^|\/)\*+(?=[^/*])/g, "$1x") // *.pem names key files, *.env.ts is ordinary
+      .replace(/[*?]+/g, "") // .env* includes .env
+      .replace(/\.$/, ""); // so does .env.*
+    if (!name) continue;
+    const denied = (policy.denyRead ?? []).find((path) => basename(path) === basename(name));
+    if (denied) return { action: "deny", reason: `reading ${denied} is not allowed` };
+    const secret = policy.protectSecrets ? secretKind(join(root, name)) : undefined;
+    if (secret) return { action: "deny", reason: `reading ${secret} (${input.glob}) is not allowed` };
+  }
+  return ALLOW;
+}
+
+/**
+ * Remove the lines a grep over a directory found in files that may not be
+ * read. pi prints "path:12: text" for matches and "path-12- text" for context
+ * lines, with paths relative to the searched directory.
+ */
+export function redactSearch(output: string, input: unknown, policy: DelegatePolicy, cwd: string): string {
+  const { path } = (input ?? {}) as { path?: unknown };
+  const root = resolveToolPath(typeof path === "string" && path ? path : ".", cwd);
+  const allowed = new Map<string, boolean>();
+  const removed = new Set<string>();
+  const kept = output.split("\n").filter((line) => {
+    const file = fileOfLine(line, root);
+    if (file === undefined) return true;
+    let ok = allowed.get(file);
+    if (ok === undefined) {
+      ok = checkRead(realish(join(root, file)), policy).action === "allow";
+      allowed.set(file, ok);
+    }
+    if (!ok) removed.add(file);
+    return ok;
+  });
+  if (removed.size === 0) return output;
+  const text = kept.join("\n").trim() ? kept.join("\n") : "No matches found";
+  return `${text}\n\n[Lines of files this job may not read were left out: ${[...removed].join(", ")}]`;
+}
+
+/** The file a line of grep output belongs to; the text of a line may look like a location too. */
+function fileOfLine(line: string, root: string): string | undefined {
+  const candidates = [...line.matchAll(/([:-])\d+\1 /g)].map((match) => line.slice(0, match.index)).filter(Boolean);
+  return candidates.find((path) => existsSync(join(root, path))) ?? candidates[0];
 }
 
 function checkWrite(path: string, policy: DelegatePolicy): Verdict {
@@ -243,6 +316,8 @@ export function evaluateToolCall(toolName: string, input: unknown, policy: Deleg
   switch (toolName) {
     case "read":
       return typeof args.path === "string" ? checkRead(resolveToolPath(args.path, cwd), policy) : ALLOW;
+    case "grep":
+      return checkSearch(args, policy, cwd);
     case "write":
     case "edit":
       return typeof args.path === "string" ? checkWrite(resolveToolPath(args.path, cwd), policy) : ALLOW;

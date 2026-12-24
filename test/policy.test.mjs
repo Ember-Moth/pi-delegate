@@ -1,11 +1,11 @@
 // Unit tests for pi/extensions/policy.ts (imported directly as TypeScript).
 import assert from "node:assert/strict";
-import { mkdirSync, symlinkSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { tempDir } from "./helpers.mjs";
 
-const { evaluateToolCall, parsePolicy, secretKind } = await import("../pi/extensions/policy.ts");
+const { evaluateToolCall, parsePolicy, redactSearch, secretKind } = await import("../pi/extensions/policy.ts");
 
 const root = tempDir("pi-delegate-policy-");
 const readOnly = {
@@ -159,6 +159,86 @@ describe("policy: files", () => {
     assert.match(evaluateToolCall("read", { path: "certs/server.key" }, readOnly, root).reason, /private key/);
     assert.deepEqual(evaluateToolCall("read", { path: "src/env.ts" }, readOnly, root), { action: "allow" });
     assert.deepEqual(evaluateToolCall("grep", { pattern: "x" }, readOnly, root), { action: "allow" });
+  });
+
+  test("grep cannot search secret files named by path or glob", () => {
+    const grep = (input, policy = readOnly) => evaluateToolCall("grep", { pattern: ".", ...input }, policy, root);
+    for (const path of [".env", "@.env.local", "~/.ssh", "~/.ssh/config", "certs/server.pem"]) {
+      assert.equal(grep({ path }).action, "deny", path);
+      assert.match(grep({ path }).reason, /reading .* is not allowed/, path);
+    }
+    for (const path of ["/home/me/.pi-delegate/daemon.token", "file:///home/me/.pi-delegate/daemon.token"]) {
+      assert.equal(grep({ path }, { ...readOnly, protectSecrets: false }).action, "deny", path);
+    }
+    for (const glob of [
+      ".env",
+      "**/.env",
+      "./config/.env.production",
+      ".env*",
+      ".env.*",
+      "{package.json,.env}",
+      "*.{ts,pem}",
+      "*.key",
+      "id_rsa",
+      "daemon.token",
+    ]) {
+      assert.equal(grep({ glob }).action, "deny", glob);
+    }
+    assert.equal(grep({ path: "~/.aws", glob: "credentials" }).action, "deny");
+
+    for (const input of [
+      {},
+      { path: "." },
+      { path: "src", glob: "*.ts" },
+      { glob: "src/**/*.{ts,tsx}" },
+      { glob: "*" },
+      { glob: "*.env.ts" },
+      { glob: ".env.example" },
+      { glob: "!.env" },
+      { path: ".env.example" },
+    ]) {
+      assert.deepEqual(grep(input), { action: "allow" }, JSON.stringify(input));
+    }
+    assert.deepEqual(grep({ path: ".env" }, { ...readOnly, protectSecrets: false }), { action: "allow" });
+  });
+
+  test("lines of secret files are removed from directory searches", () => {
+    const dir = tempDir("pi-delegate-grep-");
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, ".env"), "KEY=1\n");
+    writeFileSync(join(dir, "src", "a.ts"), "\n");
+    writeFileSync(join(dir, "daemon.token"), "t\n");
+    const policy = { ...readOnly, denyRead: [join(dir, "daemon.token")] };
+    const output = [
+      ".env:1: KEY=1",
+      ".env-2- OTHER=2",
+      "daemon.token:1: t",
+      "certs/server.key-4- abc",
+      "src/a.ts:1: KEY in config/.env:5: here",
+      "src/a.ts-2- next",
+      ".env.example:1: KEY=",
+      "",
+      "[100 matches limit reached]",
+    ].join("\n");
+    const kept = redactSearch(output, { pattern: "KEY" }, policy, dir);
+    assert.deepEqual(kept.split("\n"), [
+      "src/a.ts:1: KEY in config/.env:5: here",
+      "src/a.ts-2- next",
+      ".env.example:1: KEY=",
+      "",
+      "[100 matches limit reached]",
+      "",
+      "[Lines of files this job may not read were left out: .env, daemon.token, certs/server.key]",
+    ]);
+    const only = redactSearch(".env:1: KEY=1", { pattern: "KEY", path: dir }, policy, "/");
+    assert.match(only, /^No matches found\n\n\[Lines of files .*: \.env\]$/);
+    const clean = "src/a.ts:1: KEY";
+    assert.equal(redactSearch(clean, { pattern: "KEY" }, policy, dir), clean);
+    assert.match(
+      redactSearch(output, { pattern: "KEY" }, { ...policy, protectSecrets: false }, dir),
+      /^\.env:1: KEY=1\n\.env-2- OTHER=2\ncerts/,
+      "without secret protection only the token is removed",
+    );
   });
 
   test("secretKind", () => {

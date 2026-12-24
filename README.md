@@ -212,6 +212,8 @@ Two layers protect your machine from a delegated job's mistakes:
 | Write jobs without a worktree          | Commands that change git state (`reset`, `checkout`, `stash`, `commit`, ...) and recursive deletes ask the lead first, through `pi_respond`.                                                             |
 | Write jobs in a worktree, team members | Everything else is allowed.                                                                                                                                                                              |
 
+The rule for secrets also covers pi's `grep`, which runs outside the sandbox: searching such a file by path or glob is blocked, and a search over a directory works but leaves out lines from such files and says so. `find` and `ls` may still show their names.
+
 Blocked calls appear as warnings in the result, and pi is told not to work around them. The filter alone is a guardrail, not a boundary (commands can be obfuscated); the sandbox is what enforces writes. For fully untrusted work, run pi in a container (see pi's `docs/containerization.md`).
 
 ## Your pi extensions

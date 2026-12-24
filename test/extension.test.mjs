@@ -1,7 +1,12 @@
 // Unit tests for pi/extensions/claude-bridge.ts against a minimal fake ExtensionAPI.
 // Node imports the TypeScript file directly (type stripping).
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, test } from "node:test";
+import { createGrepToolDefinition } from "@earendil-works/pi-coding-agent";
+import { tempDir } from "./helpers.mjs";
 
 const { default: claudeBridge, REPORT_TOOL, POLICY_PREFIX } = await import("../pi/extensions/claude-bridge.ts");
 
@@ -122,6 +127,46 @@ describe("claude-bridge extension", () => {
     assert.equal(await approved, undefined);
     const [allowed] = emit("tool_call", { toolName: "read", input: { path: "src/a.ts" } }, ctx(true));
     assert.equal(await allowed, undefined);
+  });
+
+  test("pi's own grep does not return lines of secret files", async (t) => {
+    try {
+      execFileSync("rg", ["--version"], { stdio: "ignore" });
+    } catch {
+      return t.skip("ripgrep is not installed");
+    }
+    const dir = tempDir("pi-delegate-grep-");
+    writeFileSync(join(dir, ".env"), "API_KEY=hunter2\n");
+    writeFileSync(join(dir, "a.ts"), "// top\nconst key = env.API_KEY;\n// end\n");
+    writeFileSync(join(dir, "daemon.token"), "API_KEY=token\n");
+    process.env.PI_DELEGATE = "1";
+    process.env.PI_DELEGATE_POLICY = JSON.stringify({
+      writeRoots: [],
+      bash: "read-only",
+      denyRead: [join(dir, "daemon.token")],
+    });
+    const { emit } = load();
+    const grep = createGrepToolDefinition(dir);
+    const search = async (input) => {
+      const [verdict] = emit("tool_call", { toolName: "grep", input }, { cwd: dir });
+      if (await verdict) return "blocked";
+      const result = await grep.execute("call-1", input, undefined, undefined, { cwd: dir });
+      const [changed] = emit("tool_result", { toolName: "grep", input, isError: false, ...result }, { cwd: dir });
+      return JSON.stringify({ ...result, ...(await changed) });
+    };
+    for (const input of [{}, { path: "." }, { path: dir }, { context: 1 }, { glob: "*" }, { limit: 1 }]) {
+      const result = await search({ pattern: "API_KEY", ...input });
+      assert.doesNotMatch(result, /hunter2|=token/, JSON.stringify(input));
+    }
+    const all = await search({ pattern: "API_KEY", context: 1 });
+    assert.match(all, /a\.ts:2: const key = env\.API_KEY;\\na\.ts-3- \/\/ end/);
+    assert.equal(await search({ pattern: "API_KEY", path: ".env" }), "blocked");
+
+    // The details of a truncated result repeat its text.
+    writeFileSync(join(dir, ".env"), "API_KEY=hunter2\n".repeat(5000));
+    const truncated = await search({ pattern: "API_KEY", limit: 5000 });
+    assert.match(truncated, /limit reached/);
+    assert.doesNotMatch(truncated, /hunter2/);
   });
 
   test("has no policy outside the bridge", async () => {
