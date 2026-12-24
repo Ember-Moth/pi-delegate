@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, readlinkSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 import type { BridgeConfig } from "./config.ts";
@@ -21,7 +21,15 @@ import {
   type ThinkingLevel,
   type WorktreeRecord,
 } from "./types.ts";
-import { type ApplyResult, real, repoRootOf, unmergedFiles, type Worktrees } from "./worktree.ts";
+import {
+  type ApplyResult,
+  linkedDirs,
+  real,
+  repoRootOf,
+  unmergedFiles,
+  unstageLinks,
+  type Worktrees,
+} from "./worktree.ts";
 
 const TEAM_ID = /^team-[a-z0-9]{6,}$/;
 const MEMBER_NAME = /^[a-z][a-z0-9-]{0,23}$/;
@@ -430,7 +438,11 @@ export class TeamManager {
       base: team.base,
       origin: team.base,
       subdir: team.subdir,
-      deps: { mode: this.config.worktreeDeps, dirs: this.linkedDependencies(team, team.worktree), failed: [] },
+      deps: {
+        mode: this.config.worktreeDeps,
+        dirs: linkedDirs(team.worktree, team.repoRoot, this.dependencyDirs(team)),
+        failed: [],
+      },
       status: "active",
       head: team.head,
       snapshot: { trackedChanges: false, untrackedFiles: 0, skipped: [] },
@@ -857,11 +869,7 @@ export class TeamManager {
 
   private async commitMember(team: TeamRecord, member: TeamMember, message: string): Promise<boolean> {
     await git(member.worktree, ["add", "-A"]);
-    // "dir/" ignore patterns do not match symlinked dependency directories; the member may even have committed
-    // them. In the team branch they would clash with the integration worktree's own links.
-    const links = this.linkedDependencies(team, member.worktree);
-    if (links.length > 0)
-      await git(member.worktree, ["rm", "-r", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", ...links]);
+    await unstageLinks(member.worktree, team.repoRoot, this.dependencyDirs(team));
     const staged = await git(member.worktree, ["diff", "--cached", "--quiet"], { allowFail: true });
     // A merge resolved with the member's own version changes nothing, but still has to be concluded.
     const merging = await git(member.worktree, ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"], { allowFail: true });
@@ -1107,17 +1115,9 @@ export class TeamManager {
     }
   }
 
-  /** Dependency directories that are symlinks to the repository's own in a team worktree (PI_DELEGATE_WORKTREE_DEPS=link). */
-  private linkedDependencies(team: TeamRecord, worktree: string): string[] {
-    return ["", team.subdir]
-      .flatMap((dir) => this.config.worktreeDepDirs.map((name) => join(dir, name)))
-      .filter((path) => {
-        try {
-          return readlinkSync(join(worktree, path)) === join(team.repoRoot, path);
-        } catch {
-          return false; // missing, or not a symlink
-        }
-      });
+  /** Where the team's worktrees may have dependency directories. */
+  private dependencyDirs(team: TeamRecord): string[] {
+    return ["", team.subdir].flatMap((dir) => this.config.worktreeDepDirs.map((name) => join(dir, name)));
   }
 
   private async removeMemberWorktrees(team: TeamRecord): Promise<void> {

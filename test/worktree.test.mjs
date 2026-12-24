@@ -316,6 +316,37 @@ describe("dependency directories", () => {
       }
     });
   }
+
+  test("PI_DELEGATE_WORKTREE_DEPS=link: a committed symlink is not part of the changes", async () => {
+    const bridge = await startBridge({ env: { ...env, PI_DELEGATE_WORKTREE_DEPS: "link" } });
+    try {
+      const repo = makeRepo();
+      writeFileSync(join(repo, ".gitignore"), "node_modules/\n"); // does not match a symlink
+      git(repo, "commit", "-q", "-m", "ignore", ".gitignore");
+      const { text } = await bridge.call("pi_run", {
+        task: "[scenario:team-commit:a.txt]", // pi commits with git add -A
+        cwd: repo,
+        profile: "worker",
+        wait_s: 20,
+      });
+      assert.match(text, /- A a\.txt/);
+      assert.doesNotMatch(text, /- A node_modules/);
+
+      // So does the lead, after the job.
+      const id = jobIdFrom(text);
+      const worktree = startOf(id).cwd;
+      writeFileSync(join(worktree, "b.txt"), "by the lead\n");
+      git(worktree, "add", "-A");
+      git(worktree, "commit", "-q", "-m", "lead");
+      const merged = await bridge.call("pi_merge", { job_id: id, action: "apply" });
+      assert.match(merged.text, /Applied to the working tree/);
+      assert.doesNotMatch(merged.text, /- A node_modules/);
+      for (const file of ["a.txt", "b.txt", "node_modules/dep/index.js"]) assert.ok(existsSync(join(repo, file)), file);
+      assert.ok(lstatSync(join(repo, "node_modules")).isDirectory(), "the repository's own copy is untouched");
+    } finally {
+      await bridge.close();
+    }
+  });
 });
 
 test("a failed clone leaves the directory out instead of sharing it", async () => {

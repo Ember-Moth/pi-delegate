@@ -24839,7 +24839,7 @@ ${tail}` : ""}`);
 // src/bridge/worktree.ts
 import { execFile } from "node:child_process";
 import { createHash as createHash3 } from "node:crypto";
-import { existsSync as existsSync4, lstatSync, realpathSync as realpathSync3 } from "node:fs";
+import { existsSync as existsSync4, lstatSync, readlinkSync, realpathSync as realpathSync3 } from "node:fs";
 import { cp, mkdir as mkdir2, readFile as readFile3, rm as rm2, rmdir, stat as stat2, symlink, writeFile } from "node:fs/promises";
 import { basename, dirname as dirname2, join as join5, relative as relative2 } from "node:path";
 import { promisify } from "node:util";
@@ -24877,6 +24877,20 @@ async function summarize(cwd, base, head) {
 }
 async function unmergedFiles(cwd) {
   return (await git(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"])).stdout.split("\0").filter(Boolean);
+}
+function linkedDirs(worktree, repoRoot, dirs) {
+  return dirs.filter((dir) => {
+    try {
+      return readlinkSync(join5(worktree, dir)) === join5(repoRoot, dir);
+    } catch {
+      return false;
+    }
+  });
+}
+async function unstageLinks(worktree, repoRoot, dirs) {
+  const links = linkedDirs(worktree, repoRoot, dirs);
+  if (links.length > 0)
+    await git(worktree, ["rm", "-r", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", ...links]);
 }
 var Worktrees = class {
   config;
@@ -25002,6 +25016,7 @@ var Worktrees = class {
   async commitAll(record2, message2) {
     await git(record2.path, ["add", "-A"]);
     for (const dir of record2.deps.dirs) await git(record2.path, ["reset", "--quiet", "--", dir], { allowFail: true });
+    await unstageLinks(record2.path, record2.repoRoot, record2.deps.dirs);
     const staged = await git(record2.path, ["diff", "--cached", "--quiet"], { allowFail: true });
     if (staged.code !== 0) await git(record2.path, ["commit", "--quiet", "--no-verify", "-m", message2]);
     return gitText(record2.path, ["rev-parse", "HEAD"]);
@@ -26770,7 +26785,7 @@ async function buildSpec(args, config2, projectDir) {
 
 // src/bridge/team.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { existsSync as existsSync8, readFileSync as readFileSync3, readlinkSync } from "node:fs";
+import { existsSync as existsSync8, readFileSync as readFileSync3 } from "node:fs";
 import { mkdir as mkdir4, readdir as readdir4, readFile as readFile6, rm as rm3, writeFile as writeFile4 } from "node:fs/promises";
 import { basename as basename3, join as join10, relative as relative3 } from "node:path";
 var TEAM_ID = /^team-[a-z0-9]{6,}$/;
@@ -27090,7 +27105,11 @@ var TeamManager = class {
       base: team.base,
       origin: team.base,
       subdir: team.subdir,
-      deps: { mode: this.config.worktreeDeps, dirs: this.linkedDependencies(team, team.worktree), failed: [] },
+      deps: {
+        mode: this.config.worktreeDeps,
+        dirs: linkedDirs(team.worktree, team.repoRoot, this.dependencyDirs(team)),
+        failed: []
+      },
       status: "active",
       head: team.head,
       snapshot: { trackedChanges: false, untrackedFiles: 0, skipped: [] },
@@ -27471,9 +27490,7 @@ var TeamManager = class {
   }
   async commitMember(team, member, message2) {
     await git(member.worktree, ["add", "-A"]);
-    const links = this.linkedDependencies(team, member.worktree);
-    if (links.length > 0)
-      await git(member.worktree, ["rm", "-r", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", ...links]);
+    await unstageLinks(member.worktree, team.repoRoot, this.dependencyDirs(team));
     const staged = await git(member.worktree, ["diff", "--cached", "--quiet"], { allowFail: true });
     const merging = await git(member.worktree, ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"], { allowFail: true });
     if (staged.code === 0 && merging.code !== 0) return false;
@@ -27677,15 +27694,9 @@ var TeamManager = class {
       if (member.currentTask === task.id && member.currentJob) await this.manager.abort(member.currentJob, reason);
     }
   }
-  /** Dependency directories that are symlinks to the repository's own in a team worktree (PI_DELEGATE_WORKTREE_DEPS=link). */
-  linkedDependencies(team, worktree) {
-    return ["", team.subdir].flatMap((dir) => this.config.worktreeDepDirs.map((name) => join10(dir, name))).filter((path) => {
-      try {
-        return readlinkSync(join10(worktree, path)) === join10(team.repoRoot, path);
-      } catch {
-        return false;
-      }
-    });
+  /** Where the team's worktrees may have dependency directories. */
+  dependencyDirs(team) {
+    return ["", team.subdir].flatMap((dir) => this.config.worktreeDepDirs.map((name) => join10(dir, name)));
   }
   async removeMemberWorktrees(team) {
     for (const member of team.members) {

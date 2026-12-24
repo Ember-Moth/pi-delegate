@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { cp, mkdir, readFile, rm, rmdir, stat, symlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
@@ -58,6 +58,28 @@ export async function summarize(cwd: string, base: string, head: string): Promis
 /** Files with unresolved merge conflicts in the index of a work tree. */
 export async function unmergedFiles(cwd: string): Promise<string[]> {
   return (await git(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"])).stdout.split("\0").filter(Boolean);
+}
+
+/** Those of `dirs` that are symlinks to the repository's own in a worktree (PI_DELEGATE_WORKTREE_DEPS=link). */
+export function linkedDirs(worktree: string, repoRoot: string, dirs: string[]): string[] {
+  return dirs.filter((dir) => {
+    try {
+      return readlinkSync(join(worktree, dir)) === join(repoRoot, dir);
+    } catch {
+      return false; // missing, or not a symlink
+    }
+  });
+}
+
+/**
+ * Keep symlinked dependency directories out of the next commit in a worktree:
+ * "dir/" ignore patterns do not match them, and whoever works there may even
+ * have committed them.
+ */
+export async function unstageLinks(worktree: string, repoRoot: string, dirs: string[]): Promise<void> {
+  const links = linkedDirs(worktree, repoRoot, dirs);
+  if (links.length > 0)
+    await git(worktree, ["rm", "-r", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", ...links]);
 }
 
 /**
@@ -210,8 +232,8 @@ export class Worktrees {
   /** Commit everything in the worktree, if there is anything to commit. Returns its HEAD. */
   private async commitAll(record: WorktreeRecord, message: string): Promise<string> {
     await git(record.path, ["add", "-A"]);
-    // Symlinked dependency directories are not matched by "dir/" ignore patterns; never commit them.
     for (const dir of record.deps.dirs) await git(record.path, ["reset", "--quiet", "--", dir], { allowFail: true });
+    await unstageLinks(record.path, record.repoRoot, record.deps.dirs);
     const staged = await git(record.path, ["diff", "--cached", "--quiet"], { allowFail: true });
     if (staged.code !== 0) await git(record.path, ["commit", "--quiet", "--no-verify", "-m", message]);
     return gitText(record.path, ["rev-parse", "HEAD"]);
