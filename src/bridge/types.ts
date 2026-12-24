@@ -271,6 +271,11 @@ export interface TeamMember {
   token: string;
   /** Messages waiting for the member's next round. */
   inbox: string[];
+  /**
+   * The task whose work is in the member's worktree but not in the team
+   * branch, and the member's commit from before that work.
+   */
+  unmerged?: { task: string; base: string };
 }
 
 export interface TeamMessage {

@@ -26983,27 +26983,33 @@ var TeamManager = class {
   }
   async updateTasks(id, updates) {
     const team = await this.mutable(id);
-    for (const update of updates) {
-      const task = team.tasks.find((t) => t.id === update.id);
-      if (!task) throw new Error(`unknown task ${update.id}`);
-      if (update.assignee !== void 0) {
-        if (update.assignee !== null) this.checkAssignee(team, update.assignee);
-        task.assignee = update.assignee ?? void 0;
-      }
-      if (update.description !== void 0) task.description = update.description;
-      if (update.note) task.notes.push({ at: Date.now(), by: "lead", text: update.note });
-      if (update.status) {
-        if (task.status === "in_progress" && update.status !== "cancelled") {
-          throw new Error(`task ${task.id} is in progress; cancel it or wait`);
+    const aborted2 = [];
+    try {
+      for (const update of updates) {
+        const task = team.tasks.find((t) => t.id === update.id);
+        if (!task) throw new Error(`unknown task ${update.id}`);
+        if (update.assignee !== void 0) {
+          if (update.assignee !== null) this.checkAssignee(team, update.assignee);
+          task.assignee = update.assignee ?? void 0;
         }
-        if (task.status === "in_progress") await this.abortTaskJob(team, task, "the lead cancelled the task");
-        task.status = update.status;
-        if (update.status === "pending") task.attempts = 0;
+        if (update.description !== void 0) task.description = update.description;
+        if (update.note) task.notes.push({ at: Date.now(), by: "lead", text: update.note });
+        if (update.status) {
+          if (task.status === "in_progress") {
+            if (update.status !== "cancelled") throw new Error(`task ${task.id} is in progress; cancel it or wait`);
+            aborted2.push(task);
+          }
+          task.status = update.status;
+          if (update.status === "pending") task.attempts = 0;
+        }
+        task.updatedAt = Date.now();
+        this.addLog(team, `lead updated ${task.id}${update.status ? ` \u2192 ${update.status}` : ""}`);
       }
-      task.updatedAt = Date.now();
-      this.addLog(team, `lead updated ${task.id}${update.status ? ` \u2192 ${update.status}` : ""}`);
+    } finally {
+      await Promise.all(aborted2.map((task) => this.abortTaskJob(team, task, "the lead cancelled the task")));
     }
-    if (team.status === "completed") this.setStatus(team, "active", "tasks were reopened");
+    if (team.status === "completed" && team.tasks.some((task) => task.status === "pending"))
+      this.setStatus(team, "active", "tasks were reopened");
     await this.persist(team);
     await this.schedule(team);
   }
@@ -27299,7 +27305,7 @@ var TeamManager = class {
   async launch(team, member, task) {
     let conflicts = [];
     try {
-      conflicts = await this.syncMember(team, member);
+      conflicts = await this.syncMember(team, member, task);
     } catch (error2) {
       this.addLog(team, `${member.name}: could not update the worktree: ${String(error2)}`);
     }
@@ -27364,20 +27370,47 @@ var TeamManager = class {
     );
     return true;
   }
-  /** Bring the member's branch up to date with the integration branch. Returns files left in conflict. */
-  async syncMember(team, member) {
+  /**
+   * Bring the member's branch up to date with the integration branch for its
+   * next round, on `task` or on messages. Returns files left in conflict.
+   */
+  async syncMember(team, member, task) {
     return this.worktrees.withRepoLock(team.repoRoot, async () => {
       if (!member.writable) {
         await git(member.worktree, ["reset", "--quiet", "--hard", team.head]);
         return [];
       }
+      const previous = team.tasks.find((t) => t.id === member.unmerged?.task);
+      if (previous && !belongsTo(member, previous)) await this.setAside(team, member);
       await this.commitMember(team, member, "work in progress");
       const merged = await git(member.worktree, ["merge", "--quiet", "--no-edit", team.branch], { allowFail: true });
-      if (merged.code === 0) return [];
-      const unmerged = (await gitText(member.worktree, ["diff", "--name-only", "--diff-filter=U"])).split("\n").filter(Boolean);
-      if (unmerged.length === 0) await git(member.worktree, ["merge", "--abort"], { allowFail: true });
-      return unmerged;
+      let conflicts = [];
+      if (merged.code !== 0) {
+        conflicts = await unmergedFiles(member.worktree);
+        if (conflicts.length === 0) await git(member.worktree, ["merge", "--abort"], { allowFail: true });
+      }
+      if (task && member.unmerged?.task !== task.id)
+        member.unmerged = { task: task.id, base: await gitText(member.worktree, ["rev-parse", "HEAD"]) };
+      return conflicts;
     });
+  }
+  /**
+   * Take a task's unmerged work out of the member's worktree, so it does not
+   * reach the team branch with the next task. It stays available as a commit
+   * named in the task's notes.
+   */
+  async setAside(team, member) {
+    if (!member.unmerged) return;
+    const { task: taskId, base } = member.unmerged;
+    await this.commitMember(team, member, `unfinished work on ${taskId}`);
+    const commit = await gitText(member.worktree, ["rev-parse", "HEAD"]);
+    const changed = (await git(member.worktree, ["diff", "--quiet", base, commit], { allowFail: true })).code !== 0;
+    await git(member.worktree, ["reset", "--quiet", "--hard", base]);
+    member.unmerged = void 0;
+    if (!changed) return;
+    const text2 = `unfinished changes in ${member.name}'s worktree were set aside as commit ${commit.slice(0, 12)}; they are not in the team branch`;
+    team.tasks.find((t) => t.id === taskId)?.notes.push({ at: Date.now(), by: "pi-delegate", text: text2 });
+    this.addLog(team, `${taskId}: ${text2}`);
   }
   async commitMember(team, member, message2) {
     await git(member.worktree, ["add", "-A"]);
@@ -27404,7 +27437,7 @@ var TeamManager = class {
         { allowFail: true }
       );
       if (merged.code !== 0) {
-        const unmerged = (await gitText(team.worktree, ["diff", "--name-only", "--diff-filter=U"])).split("\n").filter(Boolean);
+        const unmerged = await unmergedFiles(team.worktree);
         await git(team.worktree, ["merge", "--abort"], { allowFail: true });
         return { conflicts: unmerged.length ? unmerged : ["(merge failed)"], files: [] };
       }
@@ -27457,9 +27490,18 @@ var TeamManager = class {
       if (member.writable && s.state === "succeeded") {
         try {
           ({ conflicts, files } = await this.integrate(team, member, task));
+          if (conflicts.length === 0) member.unmerged = void 0;
         } catch (error2) {
           conflicts = [`(${String(error2)})`];
         }
+      }
+      if (!isWorkingOn(member, task)) {
+        if (files.length > 0) {
+          const text2 = `${member.name}'s work on it was already merged into the team branch (${files.join(", ")})`;
+          task.notes.push({ at: Date.now(), by: "pi-delegate", text: text2 });
+        }
+        this.addLog(team, `${member.name} left ${task.id} (${s.state})`);
+        return;
       }
       const failed = s.state !== "succeeded";
       const outcome = failed ? "pending" : conflicts.length > 0 ? "pending" : report?.status === "done" ? "done" : report?.status === "blocked" ? "blocked" : "pending";
@@ -27493,8 +27535,8 @@ var TeamManager = class {
         team,
         `${member.name} finished ${task.id}: ${task.status}${files.length ? ` (${files.length} files merged)` : ""}`
       );
-    } else if (!task) {
-      this.addLog(team, `${member.name} finished a message round (${s.state})`);
+    } else {
+      this.addLog(team, `${member.name} ${task ? `left ${task.id}` : "finished a message round"} (${s.state})`);
     }
   }
   // ---------------------------------------------------------------------------
@@ -27558,9 +27600,14 @@ var TeamManager = class {
     }
     return `queued for ${member.name}'s next task`;
   }
+  /** Stop whoever works on a task that was taken off the board. */
   async abortTaskJob(team, task, reason) {
-    const member = team.members.find((m) => m.currentTask === task.id);
-    if (member?.currentJob) await this.manager.abort(member.currentJob, reason);
+    const members2 = team.members.filter((m) => m.currentTask === task.id);
+    for (const member of members2) {
+      await this.starting.get(member)?.catch(() => {
+      });
+      if (member.currentTask === task.id && member.currentJob) await this.manager.abort(member.currentJob, reason);
+    }
   }
   /** Dependency directories symlinked into the integration worktree (PI_DELEGATE_WORKTREE_DEPS=link). */
   linkedDependencies(team) {
@@ -27626,6 +27673,10 @@ var TeamManager = class {
 };
 function isWorkingOn(member, task) {
   return task.status === "in_progress" && task.owner === member.name;
+}
+function belongsTo(member, task) {
+  const forOthers = task.assignee !== void 0 && task.assignee !== member.name && task.assignee !== member.profile;
+  return task.status !== "cancelled" && task.owner === member.name && !forOthers;
 }
 async function gitPathOf(cwd, flag2) {
   const result = await git(cwd, ["rev-parse", "--path-format=absolute", flag2], { allowFail: true }).catch(

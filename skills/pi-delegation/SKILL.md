@@ -104,7 +104,7 @@ When a goal splits into parallel parts, start a team with `pi_team_create`: memb
 - Design the team like a lead would: 2–4 members with distinct roles (for example two `worker`s and a `reviewer`), tasks that touch different files where possible, `depends_on` for order, `assignee` (member or profile) when a task needs a role. Unassigned tasks go to write-capable members.
 - Or pass `plan: true` and let a planner member fill the board.
 - Follow with `pi_team_status` and `wait_s`: it returns when tasks finish, members message you, ask questions (answer with `pi_respond`), or the team completes or stalls.
-- Steer with `pi_team_tasks` (add, reassign, reopen, cancel, note) and `pi_team_message` (`wake: true` for idle members).
+- Steer with `pi_team_tasks` (add, reassign, reopen, cancel, note; a cancelled task's unfinished changes stay out of the team branch) and `pi_team_message` (`wake: true` for idle members).
 - Members talk to you and each other with `team_send`, add tasks they discover, and get merge conflicts back to resolve.
 - When the team completes, review `git diff <base> pi-team/<id>/integration`, then `pi_team_merge` with `apply`, `keep_branch`, or `discard`.
 - Teams are worth it for genuinely parallel work. For a sequential task, one job with autopilot is simpler and cheaper.

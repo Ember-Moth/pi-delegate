@@ -21,7 +21,7 @@ import {
   type ThinkingLevel,
   type WorktreeRecord,
 } from "./types.ts";
-import { type ApplyResult, real, repoRootOf, type Worktrees } from "./worktree.ts";
+import { type ApplyResult, real, repoRootOf, unmergedFiles, type Worktrees } from "./worktree.ts";
 
 const TEAM_ID = /^team-[a-z0-9]{6,}$/;
 const MEMBER_NAME = /^[a-z][a-z0-9-]{0,23}$/;
@@ -312,27 +312,34 @@ export class TeamManager {
 
   async updateTasks(id: string, updates: TaskUpdate[]): Promise<void> {
     const team = await this.mutable(id);
-    for (const update of updates) {
-      const task = team.tasks.find((t) => t.id === update.id);
-      if (!task) throw new Error(`unknown task ${update.id}`);
-      if (update.assignee !== undefined) {
-        if (update.assignee !== null) this.checkAssignee(team, update.assignee);
-        task.assignee = update.assignee ?? undefined;
-      }
-      if (update.description !== undefined) task.description = update.description;
-      if (update.note) task.notes.push({ at: Date.now(), by: "lead", text: update.note });
-      if (update.status) {
-        if (task.status === "in_progress" && update.status !== "cancelled") {
-          throw new Error(`task ${task.id} is in progress; cancel it or wait`);
+    const aborted: TeamTask[] = [];
+    try {
+      for (const update of updates) {
+        const task = team.tasks.find((t) => t.id === update.id);
+        if (!task) throw new Error(`unknown task ${update.id}`);
+        if (update.assignee !== undefined) {
+          if (update.assignee !== null) this.checkAssignee(team, update.assignee);
+          task.assignee = update.assignee ?? undefined;
         }
-        if (task.status === "in_progress") await this.abortTaskJob(team, task, "the lead cancelled the task");
-        task.status = update.status;
-        if (update.status === "pending") task.attempts = 0;
+        if (update.description !== undefined) task.description = update.description;
+        if (update.note) task.notes.push({ at: Date.now(), by: "lead", text: update.note });
+        if (update.status) {
+          if (task.status === "in_progress") {
+            if (update.status !== "cancelled") throw new Error(`task ${task.id} is in progress; cancel it or wait`);
+            aborted.push(task);
+          }
+          task.status = update.status;
+          if (update.status === "pending") task.attempts = 0;
+        }
+        task.updatedAt = Date.now();
+        this.addLog(team, `lead updated ${task.id}${update.status ? ` → ${update.status}` : ""}`);
       }
-      task.updatedAt = Date.now();
-      this.addLog(team, `lead updated ${task.id}${update.status ? ` → ${update.status}` : ""}`);
+    } finally {
+      // Only after all updates: the end of a job makes its member take the next task on the board.
+      await Promise.all(aborted.map((task) => this.abortTaskJob(team, task, "the lead cancelled the task")));
     }
-    if (team.status === "completed") this.setStatus(team, "active", "tasks were reopened");
+    if (team.status === "completed" && team.tasks.some((task) => task.status === "pending"))
+      this.setStatus(team, "active", "tasks were reopened");
     await this.persist(team);
     await this.schedule(team);
   }
@@ -668,7 +675,7 @@ export class TeamManager {
   private async launch(team: TeamRecord, member: TeamMember, task: TeamTask | undefined): Promise<boolean> {
     let conflicts: string[] = [];
     try {
-      conflicts = await this.syncMember(team, member);
+      conflicts = await this.syncMember(team, member, task);
     } catch (error) {
       this.addLog(team, `${member.name}: could not update the worktree: ${String(error)}`);
     }
@@ -742,22 +749,48 @@ export class TeamManager {
     return true;
   }
 
-  /** Bring the member's branch up to date with the integration branch. Returns files left in conflict. */
-  private async syncMember(team: TeamRecord, member: TeamMember): Promise<string[]> {
+  /**
+   * Bring the member's branch up to date with the integration branch for its
+   * next round, on `task` or on messages. Returns files left in conflict.
+   */
+  private async syncMember(team: TeamRecord, member: TeamMember, task: TeamTask | undefined): Promise<string[]> {
     return this.worktrees.withRepoLock(team.repoRoot, async () => {
       if (!member.writable) {
         await git(member.worktree, ["reset", "--quiet", "--hard", team.head]);
         return [];
       }
+      const previous = team.tasks.find((t) => t.id === member.unmerged?.task);
+      if (previous && !belongsTo(member, previous)) await this.setAside(team, member);
       await this.commitMember(team, member, "work in progress");
       const merged = await git(member.worktree, ["merge", "--quiet", "--no-edit", team.branch], { allowFail: true });
-      if (merged.code === 0) return [];
-      const unmerged = (await gitText(member.worktree, ["diff", "--name-only", "--diff-filter=U"]))
-        .split("\n")
-        .filter(Boolean);
-      if (unmerged.length === 0) await git(member.worktree, ["merge", "--abort"], { allowFail: true });
-      return unmerged;
+      let conflicts: string[] = [];
+      if (merged.code !== 0) {
+        conflicts = await unmergedFiles(member.worktree);
+        if (conflicts.length === 0) await git(member.worktree, ["merge", "--abort"], { allowFail: true });
+      }
+      if (task && member.unmerged?.task !== task.id)
+        member.unmerged = { task: task.id, base: await gitText(member.worktree, ["rev-parse", "HEAD"]) };
+      return conflicts;
     });
+  }
+
+  /**
+   * Take a task's unmerged work out of the member's worktree, so it does not
+   * reach the team branch with the next task. It stays available as a commit
+   * named in the task's notes.
+   */
+  private async setAside(team: TeamRecord, member: TeamMember): Promise<void> {
+    if (!member.unmerged) return;
+    const { task: taskId, base } = member.unmerged;
+    await this.commitMember(team, member, `unfinished work on ${taskId}`);
+    const commit = await gitText(member.worktree, ["rev-parse", "HEAD"]);
+    const changed = (await git(member.worktree, ["diff", "--quiet", base, commit], { allowFail: true })).code !== 0;
+    await git(member.worktree, ["reset", "--quiet", "--hard", base]);
+    member.unmerged = undefined;
+    if (!changed) return;
+    const text = `unfinished changes in ${member.name}'s worktree were set aside as commit ${commit.slice(0, 12)}; they are not in the team branch`;
+    team.tasks.find((t) => t.id === taskId)?.notes.push({ at: Date.now(), by: "pi-delegate", text });
+    this.addLog(team, `${taskId}: ${text}`);
   }
 
   private async commitMember(team: TeamRecord, member: TeamMember, message: string): Promise<boolean> {
@@ -791,9 +824,7 @@ export class TeamManager {
         { allowFail: true },
       );
       if (merged.code !== 0) {
-        const unmerged = (await gitText(team.worktree, ["diff", "--name-only", "--diff-filter=U"]))
-          .split("\n")
-          .filter(Boolean);
+        const unmerged = await unmergedFiles(team.worktree);
         await git(team.worktree, ["merge", "--abort"], { allowFail: true });
         return { conflicts: unmerged.length ? unmerged : ["(merge failed)"], files: [] };
       }
@@ -854,9 +885,19 @@ export class TeamManager {
       if (member.writable && s.state === "succeeded") {
         try {
           ({ conflicts, files } = await this.integrate(team, member, task));
+          if (conflicts.length === 0) member.unmerged = undefined;
         } catch (error) {
           conflicts = [`(${String(error)})`];
         }
+      }
+      if (!isWorkingOn(member, task)) {
+        // The lead took the task off the board while its work was being merged.
+        if (files.length > 0) {
+          const text = `${member.name}'s work on it was already merged into the team branch (${files.join(", ")})`;
+          task.notes.push({ at: Date.now(), by: "pi-delegate", text });
+        }
+        this.addLog(team, `${member.name} left ${task.id} (${s.state})`);
+        return;
       }
       const failed = s.state !== "succeeded";
       const outcome: TaskStatus = failed
@@ -902,8 +943,8 @@ export class TeamManager {
         team,
         `${member.name} finished ${task.id}: ${task.status}${files.length ? ` (${files.length} files merged)` : ""}`,
       );
-    } else if (!task) {
-      this.addLog(team, `${member.name} finished a message round (${s.state})`);
+    } else {
+      this.addLog(team, `${member.name} ${task ? `left ${task.id}` : "finished a message round"} (${s.state})`);
     }
   }
 
@@ -979,9 +1020,14 @@ export class TeamManager {
     return `queued for ${member.name}'s next task`;
   }
 
+  /** Stop whoever works on a task that was taken off the board. */
   private async abortTaskJob(team: TeamRecord, task: TeamTask, reason: string): Promise<void> {
-    const member = team.members.find((m) => m.currentTask === task.id);
-    if (member?.currentJob) await this.manager.abort(member.currentJob, reason);
+    const members = team.members.filter((m) => m.currentTask === task.id);
+    for (const member of members) {
+      // A round being prepared gives up, because the task is no longer in progress.
+      await this.starting.get(member)?.catch(() => {});
+      if (member.currentTask === task.id && member.currentJob) await this.manager.abort(member.currentJob, reason);
+    }
   }
 
   /** Dependency directories symlinked into the integration worktree (PI_DELEGATE_WORKTREE_DEPS=link). */
@@ -1060,6 +1106,12 @@ export class TeamManager {
 /** Whether the task is still this member's: not cancelled, nor passed on to another member. */
 function isWorkingOn(member: TeamMember, task: TeamTask): boolean {
   return task.status === "in_progress" && task.owner === member.name;
+}
+
+/** Whether unfinished work on the task is still this member's: not cancelled, nor given to another member. */
+function belongsTo(member: TeamMember, task: TeamTask): boolean {
+  const forOthers = task.assignee !== undefined && task.assignee !== member.name && task.assignee !== member.profile;
+  return task.status !== "cancelled" && task.owner === member.name && !forOthers;
 }
 
 async function gitPathOf(cwd: string, flag: "--git-dir" | "--git-common-dir"): Promise<string | undefined> {

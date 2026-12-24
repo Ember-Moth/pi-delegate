@@ -1,7 +1,8 @@
 // Teams (fake pi acting as members, real git): scheduling, integration, messages, planning, conflicts, merge.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { FAKE_PI, readLog, startBridge, tempDir } from "./helpers.mjs";
@@ -46,6 +47,11 @@ const promptsFor = (logFile, taskId) =>
       entry.type === "prompt" &&
       (!taskId || new RegExp(`Your task ${taskId}:`).test(entry.message)),
   );
+
+async function until(condition) {
+  for (let i = 0; i < 200 && !condition(); i++) await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.ok(condition(), "condition not reached");
+}
 
 /** Poll pi_team_status (with wait_s) until `predicate(text)` holds. */
 async function waitFor(bridge, teamId, predicate, rounds = 40) {
@@ -339,6 +345,157 @@ describe("teams", () => {
       assert.ok(!team.log.some((entry) => /blocked|stalled/.test(entry.text)), JSON.stringify(team.log));
       await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
       for (let i = 0; i < 12; i++) assert.ok(existsSync(join(cwd, `f${i}.txt`)), `f${i}.txt`);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("a cancelled task is stopped, stays cancelled, and leaves nothing for the team branch", async () => {
+    const { env, logFile } = setup();
+    const bridge = await startBridge({ env });
+    try {
+      const cwd = repo();
+      const created = await bridge.call("pi_team_create", {
+        goal: "Cancel one",
+        cwd,
+        members: [{ name: "wes", profile: "worker" }],
+        tasks: [{ title: "Leaves partial.txt [scenario:slow-edit]" }, { title: "Also cancelled [scenario:slow]" }],
+      });
+      const id = teamIdFrom(created.text);
+      await waitFor(bridge, id, (text) => /working on T1/.test(text));
+      const [member] = teamRecord(bridge, id).members;
+      await until(() => existsSync(join(member.worktree, "partial.txt")));
+      const update = await bridge.call("pi_team_tasks", {
+        team_id: id,
+        update: [
+          { id: "T1", status: "cancelled" },
+          { id: "T2", status: "cancelled" },
+        ],
+      });
+      assert.equal(update.isError, false, update.text);
+      const after = teamRecord(bridge, id);
+      assert.deepEqual(
+        after.tasks.map((task) => task.status),
+        ["cancelled", "cancelled"],
+      );
+      assert.equal(after.members[0].status, "idle");
+      assert.equal(after.members[0].currentJob, undefined);
+      assert.equal(after.status, "completed", "nothing is left to do");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(promptsFor(logFile).length, 1, "T1 was sent once, T2 never");
+
+      // What the cancelled job left behind is kept as a commit, but not merged with the next task.
+      await bridge.call("pi_team_tasks", { team_id: id, add: [{ title: "Next [scenario:team-edit:next.txt]" }] });
+      await waitFor(bridge, id, (text) => /T3 done/.test(text) && /· completed ·/.test(text));
+      const note = teamRecord(bridge, id).tasks[0].notes.at(-1)?.text;
+      const commit = /commit ([0-9a-f]{10,})/.exec(note)?.[1];
+      assert.ok(commit, `T1 says where its changes are: ${note}`);
+      assert.equal(git(cwd, "show", `${commit}:partial.txt`), "work in progress");
+      await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
+      assert.ok(existsSync(join(cwd, "next.txt")));
+      assert.equal(existsSync(join(cwd, "partial.txt")), false, "not in the team branch");
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("a task cancelled while its work is being merged stays cancelled", async () => {
+    const { env } = setup({ FAKE_CONFLICT_DELAY_MS: "600" });
+    const bridge = await startBridge({ env });
+    const cwd = repo();
+    const created = await bridge.call("pi_team_create", {
+      goal: "Cancel late",
+      cwd,
+      members: [{ name: "wes", profile: "worker" }],
+      tasks: [{ title: "Write [scenario:team-conflict:late.txt]" }],
+    });
+    const id = teamIdFrom(created.text);
+    // Hold the repository's lock, as another process merging there would: the member's merge has to wait.
+    const key = createHash("sha1").update(teamRecord(bridge, id).repoRoot).digest("hex").slice(0, 16);
+    const lock = join(bridge.home, "worktrees", ".locks", key);
+    try {
+      await until(() => !existsSync(lock));
+      mkdirSync(lock);
+      writeFileSync(join(lock, "owner"), `${process.pid}\n`);
+      const [job] = teamRecord(bridge, id).members[0].jobs;
+      await until(() => /"state": "succeeded"/.test(readFileSync(join(bridge.home, "jobs", job, "job.json"), "utf8")));
+      const cancelling = bridge.call("pi_team_tasks", { team_id: id, update: [{ id: "T1", status: "cancelled" }] });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      rmSync(lock, { recursive: true });
+      await cancelling;
+      const team = teamRecord(bridge, id);
+      assert.equal(team.tasks[0].status, "cancelled");
+      assert.match(team.tasks[0].notes.at(-1).text, /already merged into the team branch \(late\.txt\)/);
+      assert.equal(team.members[0].status, "idle");
+    } finally {
+      rmSync(lock, { recursive: true, force: true });
+      await bridge.close();
+    }
+  });
+
+  test("a task cancelled and reopened at once continues in the same worktree", async () => {
+    const { env, logFile } = setup();
+    const bridge = await startBridge({ env });
+    try {
+      const cwd = repo();
+      const created = await bridge.call("pi_team_create", {
+        goal: "Restart one",
+        cwd,
+        members: [{ name: "wes", profile: "worker" }],
+        tasks: [{ title: "Restarted", description: "[scenario:slow-edit]" }],
+      });
+      const id = teamIdFrom(created.text);
+      await waitFor(bridge, id, (text) => /working on T1/.test(text));
+      const [member] = teamRecord(bridge, id).members;
+      await until(() => existsSync(join(member.worktree, "partial.txt")));
+      const restarted = await bridge.call("pi_team_tasks", {
+        team_id: id,
+        update: [
+          { id: "T1", status: "cancelled" },
+          { id: "T1", status: "pending", description: "[scenario:team-edit:whole.txt]" },
+        ],
+      });
+      assert.equal(restarted.isError, false, restarted.text);
+      await waitFor(bridge, id, (text) => /· completed ·/.test(text));
+      assert.equal(promptsFor(logFile, "T1").length, 2);
+      assert.equal(teamRecord(bridge, id).tasks[0].attempts, 0, "the cancelled run is not an attempt");
+      await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
+      for (const file of ["partial.txt", "whole.txt"]) assert.ok(existsSync(join(cwd, file)), file);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("a task taken from one member and given to another does not come back from the first one", async () => {
+    const { env } = setup();
+    const bridge = await startBridge({ env });
+    try {
+      const cwd = repo();
+      const created = await bridge.call("pi_team_create", {
+        goal: "Hand over",
+        cwd,
+        members: [
+          { name: "ann", profile: "worker" },
+          { name: "ben", profile: "worker" },
+        ],
+        tasks: [{ title: "Handed over", description: "[scenario:slow-edit]", assignee: "ann" }],
+      });
+      const id = teamIdFrom(created.text);
+      await waitFor(bridge, id, (text) => /working on T1/.test(text));
+      const [ann] = teamRecord(bridge, id).members;
+      await until(() => existsSync(join(ann.worktree, "partial.txt")));
+      await bridge.call("pi_team_tasks", {
+        team_id: id,
+        add: [{ title: "Ann's next [scenario:team-edit:ann.txt]", assignee: "ann" }],
+        update: [
+          { id: "T1", status: "cancelled" },
+          { id: "T1", status: "pending", assignee: "ben", description: "[scenario:team-edit:ben.txt]" },
+        ],
+      });
+      await waitFor(bridge, id, (text) => /· completed ·/.test(text));
+      await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
+      for (const file of ["ann.txt", "ben.txt"]) assert.ok(existsSync(join(cwd, file)), file);
+      assert.equal(existsSync(join(cwd, "partial.txt")), false);
     } finally {
       await bridge.close();
     }
