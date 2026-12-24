@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readlinkSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 import type { BridgeConfig } from "./config.ts";
@@ -430,7 +430,7 @@ export class TeamManager {
       base: team.base,
       origin: team.base,
       subdir: team.subdir,
-      deps: { mode: this.config.worktreeDeps, dirs: this.linkedDependencies(team), failed: [] },
+      deps: { mode: this.config.worktreeDeps, dirs: this.linkedDependencies(team, team.worktree), failed: [] },
       status: "active",
       head: team.head,
       snapshot: { trackedChanges: false, untrackedFiles: 0, skipped: [] },
@@ -856,8 +856,12 @@ export class TeamManager {
   }
 
   private async commitMember(team: TeamRecord, member: TeamMember, message: string): Promise<boolean> {
-    // Dependency directories in member worktrees are cloned (ignored) directories, never staged.
     await git(member.worktree, ["add", "-A"]);
+    // "dir/" ignore patterns do not match symlinked dependency directories; the member may even have committed
+    // them. In the team branch they would clash with the integration worktree's own links.
+    const links = this.linkedDependencies(team, member.worktree);
+    if (links.length > 0)
+      await git(member.worktree, ["rm", "-r", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", ...links]);
     const staged = await git(member.worktree, ["diff", "--cached", "--quiet"], { allowFail: true });
     // A merge resolved with the member's own version changes nothing, but still has to be concluded.
     const merging = await git(member.worktree, ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"], { allowFail: true });
@@ -1103,11 +1107,17 @@ export class TeamManager {
     }
   }
 
-  /** Dependency directories symlinked into the integration worktree (PI_DELEGATE_WORKTREE_DEPS=link). */
-  private linkedDependencies(team: TeamRecord): string[] {
+  /** Dependency directories that are symlinks to the repository's own in a team worktree (PI_DELEGATE_WORKTREE_DEPS=link). */
+  private linkedDependencies(team: TeamRecord, worktree: string): string[] {
     return ["", team.subdir]
       .flatMap((dir) => this.config.worktreeDepDirs.map((name) => join(dir, name)))
-      .filter((path) => lstatSync(join(team.worktree, path), { throwIfNoEntry: false })?.isSymbolicLink());
+      .filter((path) => {
+        try {
+          return readlinkSync(join(worktree, path)) === join(team.repoRoot, path);
+        } catch {
+          return false; // missing, or not a symlink
+        }
+      });
   }
 
   private async removeMemberWorktrees(team: TeamRecord): Promise<void> {

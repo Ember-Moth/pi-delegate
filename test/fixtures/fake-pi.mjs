@@ -202,11 +202,17 @@ async function run(task) {
       settle();
       return;
     }
-    case "team-edit": {
+    case "team-edit":
+    case "team-commit": {
       const { writeFileSync } = await import("node:fs");
       const file = param ?? "team.txt";
       writeFileSync(file, `written by ${process.env.PI_DELEGATE_MEMBER}\n`);
       tool("call-t1", "write", { path: file });
+      if (scenario === "team-commit") {
+        // Commits its work itself, with everything git sees in the worktree.
+        await gitIn("add", "-A");
+        await gitIn("commit", "-q", "-m", `add ${file}`);
+      }
       report("done", `wrote ${file}`);
       settle();
       return;

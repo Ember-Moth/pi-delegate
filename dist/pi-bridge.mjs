@@ -26770,7 +26770,7 @@ async function buildSpec(args, config2, projectDir) {
 
 // src/bridge/team.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { existsSync as existsSync8, lstatSync as lstatSync2, readFileSync as readFileSync3 } from "node:fs";
+import { existsSync as existsSync8, readFileSync as readFileSync3, readlinkSync } from "node:fs";
 import { mkdir as mkdir4, readdir as readdir4, readFile as readFile6, rm as rm3, writeFile as writeFile4 } from "node:fs/promises";
 import { basename as basename3, join as join10, relative as relative3 } from "node:path";
 var TEAM_ID = /^team-[a-z0-9]{6,}$/;
@@ -27090,7 +27090,7 @@ var TeamManager = class {
       base: team.base,
       origin: team.base,
       subdir: team.subdir,
-      deps: { mode: this.config.worktreeDeps, dirs: this.linkedDependencies(team), failed: [] },
+      deps: { mode: this.config.worktreeDeps, dirs: this.linkedDependencies(team, team.worktree), failed: [] },
       status: "active",
       head: team.head,
       snapshot: { trackedChanges: false, untrackedFiles: 0, skipped: [] },
@@ -27471,6 +27471,9 @@ var TeamManager = class {
   }
   async commitMember(team, member, message2) {
     await git(member.worktree, ["add", "-A"]);
+    const links = this.linkedDependencies(team, member.worktree);
+    if (links.length > 0)
+      await git(member.worktree, ["rm", "-r", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", ...links]);
     const staged = await git(member.worktree, ["diff", "--cached", "--quiet"], { allowFail: true });
     const merging = await git(member.worktree, ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"], { allowFail: true });
     if (staged.code === 0 && merging.code !== 0) return false;
@@ -27674,9 +27677,15 @@ var TeamManager = class {
       if (member.currentTask === task.id && member.currentJob) await this.manager.abort(member.currentJob, reason);
     }
   }
-  /** Dependency directories symlinked into the integration worktree (PI_DELEGATE_WORKTREE_DEPS=link). */
-  linkedDependencies(team) {
-    return ["", team.subdir].flatMap((dir) => this.config.worktreeDepDirs.map((name) => join10(dir, name))).filter((path) => lstatSync2(join10(team.worktree, path), { throwIfNoEntry: false })?.isSymbolicLink());
+  /** Dependency directories that are symlinks to the repository's own in a team worktree (PI_DELEGATE_WORKTREE_DEPS=link). */
+  linkedDependencies(team, worktree) {
+    return ["", team.subdir].flatMap((dir) => this.config.worktreeDepDirs.map((name) => join10(dir, name))).filter((path) => {
+      try {
+        return readlinkSync(join10(worktree, path)) === join10(team.repoRoot, path);
+      } catch {
+        return false;
+      }
+    });
   }
   async removeMemberWorktrees(team) {
     for (const member of team.members) {

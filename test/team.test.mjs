@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { FAKE_PI, readLog, startBridge, tempDir } from "./helpers.mjs";
@@ -702,14 +702,58 @@ describe("teams", () => {
     }
   });
 
+  /** A repository with an ignored node_modules, by a pattern that does not match a symlink. */
+  function repoWithDependencies() {
+    const cwd = repo();
+    writeFileSync(join(cwd, ".gitignore"), "node_modules/\n");
+    git(cwd, "add", "-A");
+    git(cwd, "commit", "-q", "-m", "ignore");
+    mkdirSync(join(cwd, "node_modules"));
+    writeFileSync(join(cwd, "node_modules", "dep.js"), "module.exports = 1;\n");
+    return cwd;
+  }
+
+  for (const [who, scenario] of [
+    ["pi-delegate", "team-edit"],
+    ["the member", "team-commit"],
+  ]) {
+    test(`symlinked dependency directories stay out of the team branch (${who} commits)`, async () => {
+      const bridge = await startBridge({ env: { ...setup().env, PI_DELEGATE_WORKTREE_DEPS: "link" } });
+      try {
+        const cwd = repoWithDependencies();
+        const created = await bridge.call("pi_team_create", {
+          goal: "Two files",
+          cwd,
+          members: [{ name: "wes", profile: "worker" }],
+          tasks: [{ title: `A [scenario:${scenario}:a.txt]` }, { title: `B [scenario:${scenario}:b.txt]` }],
+        });
+        const id = teamIdFrom(created.text);
+        await waitFor(bridge, id, (text) => /· completed ·|status: stalled/.test(text));
+        const team = teamRecord(bridge, id);
+        assert.deepEqual(
+          team.tasks.map((task) => [task.status, task.attempts, task.result.files]),
+          [
+            ["done", 0, ["a.txt"]],
+            ["done", 0, ["b.txt"]],
+          ],
+        );
+        for (const { worktree } of [team, ...team.members])
+          assert.ok(lstatSync(join(worktree, "node_modules")).isSymbolicLink(), "still there for the members to use");
+        const merged = await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
+        assert.match(merged.text, /Applied to the working tree/);
+        for (const file of ["a.txt", "b.txt", "node_modules/dep.js"]) assert.ok(existsSync(join(cwd, file)), file);
+        assert.ok(lstatSync(join(cwd, "node_modules")).isDirectory(), "your dependencies are untouched");
+        assert.equal(git(cwd, "status", "--short"), "?? a.txt\n?? b.txt");
+      } finally {
+        await bridge.close();
+      }
+    });
+  }
+
   test("symlinked dependency directories are not taken for the lead's edits", async () => {
     const bridge = await startBridge({ env: { ...setup().env, PI_DELEGATE_WORKTREE_DEPS: "link" } });
     try {
-      const cwd = repo();
-      writeFileSync(join(cwd, ".gitignore"), "node_modules/\n"); // does not match a symlink
-      git(cwd, "add", "-A");
-      git(cwd, "commit", "-q", "-m", "ignore");
-      mkdirSync(join(cwd, "node_modules"));
+      const cwd = repoWithDependencies();
       const created = await bridge.call("pi_team_create", {
         goal: "Read only",
         cwd,
