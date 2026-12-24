@@ -1,11 +1,11 @@
 // The background daemon: survives disconnects, recovers after a crash, replaces itself, authenticates.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { alive, daemonPid, FAKE_PI, jobIdFrom, startBridge, stopDaemon, tempDir } from "./helpers.mjs";
+import { alive, BRIDGE, daemonPid, FAKE_PI, jobIdFrom, startBridge, stopDaemon, tempDir } from "./helpers.mjs";
 
 const env = { PI_DELEGATE_PI_BIN: FAKE_PI };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -35,6 +35,42 @@ async function killDaemonHard(home) {
   process.kill(pid, "SIGKILL");
   for (let i = 0; i < 100 && alive(pid); i++) await sleep(50);
 }
+
+/** A process that has nothing to do with pi-delegate, as after a reboot that reused the daemon's pid. */
+function foreignProcess(t) {
+  const child = spawn("sleep", ["120"], { stdio: "ignore" });
+  t.after(() => child.kill("SIGKILL"));
+  return child.pid;
+}
+
+function writeLock(home, pid) {
+  mkdirSync(join(home, "daemon.lock"), { recursive: true });
+  writeFileSync(join(home, "daemon.lock", "pid"), `${pid}\n`);
+}
+
+/** Run the daemon directly, without a bridge. */
+function spawnDaemon(t, home, command = process.execPath, args = [BRIDGE, "--daemon"]) {
+  const child = spawn(command, args, {
+    stdio: "ignore",
+    env: { ...process.env, ...env, PI_DELEGATE_HOME: home, PI_DELEGATE_NOTIFY: "0", PI_DELEGATE_KEEP_AWAKE: "0" },
+  });
+  t.after(() => child.kill("SIGKILL"));
+  return child;
+}
+
+async function until(condition, what) {
+  for (let i = 0; i < 200; i++) {
+    if (await condition()) return;
+    await sleep(50);
+  }
+  throw new Error(`timed out: ${what}`);
+}
+
+const listening = (home) =>
+  raw(home, { id: "1", method: "nothing" }).then(
+    () => true,
+    () => false,
+  );
 
 /** One raw request on the daemon socket. */
 function raw(home, record) {
@@ -167,5 +203,105 @@ describe("daemon", () => {
     for (let i = 0; i < 200 && alive(pid); i++) await sleep(50);
     assert.equal(alive(pid), false, "daemon exited after the idle period");
     await stopDaemon(home);
+  });
+
+  test("a leftover lock whose pid now belongs to another program does not block the daemon", async (t) => {
+    const home = tempDir();
+    const foreign = foreignProcess(t);
+    writeLock(home, foreign);
+    const bridge = await startBridge({ home, env });
+    try {
+      const listed = await bridge.call("pi_jobs", {});
+      assert.equal(listed.isError, false, listed.text);
+      assert.notEqual(daemonPid(home), foreign, "the daemon took the lock over");
+      assert.ok(alive(foreign), "the other program was left alone");
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("a leftover lock with the new daemon's own pid does not block it", async (t) => {
+    const home = tempDir();
+    const record = join(home, "jobs", "pi-aaaaaa", "job.json");
+    mkdirSync(join(home, "jobs", "pi-aaaaaa"), { recursive: true });
+    const job = '{"id":"pi-aaaaaa","state":"running","spec":{},"warnings":[],"owner":{"hostPid":%s}}';
+    // The shell writes its pid into the lock and a job of the dead daemon, and becomes the daemon.
+    const script = `mkdir "$0/daemon.lock" && echo $$ > "$0/daemon.lock/pid" && printf '${job}' $$ > "${record}" && exec "$@"`;
+    const daemon = spawnDaemon(t, home, "sh", ["-c", script, home, process.execPath, BRIDGE, "--daemon"]);
+    await until(() => listening(home), "the daemon listens");
+    assert.equal(daemonPid(home), daemon.pid);
+    assert.equal(JSON.parse(readFileSync(record, "utf8")).state, "aborted", "the dead daemon's job was recovered");
+  });
+
+  test("a daemon that holds the lock but does not listen yet is respected", async (t) => {
+    // Same command line as a real daemon, but it never opens the socket.
+    const script = join(tempDir(), "pi-bridge.mjs");
+    writeFileSync(script, "setInterval(() => {}, 1000);\n");
+    const holderOf = (...args) => {
+      const child = spawn(process.execPath, [script, "--daemon", ...args], { stdio: "ignore" });
+      t.after(() => child.kill("SIGKILL"));
+      return child.pid;
+    };
+
+    const home = tempDir();
+    const holder = holderOf(); // as pi-delegate 0.6.0 starts it
+    writeLock(home, holder);
+    await sleep(200);
+    const second = spawnDaemon(t, home);
+    await until(() => second.exitCode !== null, "the second daemon gives up");
+    assert.equal(second.exitCode, 0);
+    assert.equal(daemonPid(home), holder, "the lock is untouched");
+    assert.ok(alive(holder));
+
+    // The daemon of another home is as foreign as any other program.
+    const other = tempDir();
+    writeLock(other, holderOf("--home-id=000000000000"));
+    await sleep(200);
+    const daemon = spawnDaemon(t, other);
+    await until(() => listening(other), "the daemon of this home listens");
+    assert.equal(daemonPid(other), daemon.pid);
+  });
+
+  test("of several daemons that find a stale lock at once, one stays", async (t) => {
+    const home = tempDir();
+    writeLock(home, foreignProcess(t));
+    const daemons = Array.from({ length: 8 }, () => spawnDaemon(t, home));
+    await until(() => daemons.filter((d) => d.exitCode === null).length <= 1, "the others give up");
+    await until(() => listening(home), "the remaining daemon listens");
+    await sleep(300);
+    const left = daemons.filter((d) => d.exitCode === null).map((d) => d.pid);
+    assert.deepEqual(left, [daemonPid(home)]);
+  });
+
+  test("jobs and teams of a dead daemon are recovered although its pid was reused", async (t) => {
+    const home = tempDir();
+    const first = await startBridge({ home, env, keepDaemon: true });
+    const id = jobIdFrom((await first.call("pi_run", { task: "[scenario:slow]", cwd: tempDir() })).text);
+    const created = await first.call("pi_team_create", {
+      goal: "g",
+      cwd: repo(),
+      members: [{ name: "wes", profile: "worker" }],
+      tasks: [{ title: "Slow [scenario:slow]" }],
+    });
+    const teamId = /team-\w{6}/.exec(created.text)[0];
+    await sleep(500);
+    await first.close();
+    await killDaemonHard(home);
+    const foreign = foreignProcess(t);
+    writeLock(home, foreign);
+    for (const path of [join(home, "jobs", id, "job.json"), join(home, "teams", teamId, "team.json")]) {
+      const record = JSON.parse(readFileSync(path, "utf8"));
+      record.owner.hostPid = foreign;
+      writeFileSync(path, JSON.stringify(record));
+    }
+
+    const second = await startBridge({ home, env });
+    try {
+      assert.match((await second.call("pi_result", { job_id: id })).text, /interrupted: pi-delegate stopped/);
+      assert.match((await second.call("pi_team_status", { team_id: teamId })).text, /· paused ·/);
+      assert.ok(alive(foreign));
+    } finally {
+      await second.close();
+    }
   });
 });

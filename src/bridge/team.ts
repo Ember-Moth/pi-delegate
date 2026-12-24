@@ -5,7 +5,8 @@ import { basename, join, relative } from "node:path";
 import type { BridgeConfig } from "./config.ts";
 import { git, gitText } from "./git.ts";
 import type { Job } from "./job.ts";
-import { isProviderFailure, type JobManager, processAlive } from "./manager.ts";
+import { isProviderFailure, type JobManager } from "./manager.ts";
+import { hostAlive } from "./process.ts";
 import { profilesFor } from "./spec.ts";
 import {
   canWrite,
@@ -287,7 +288,7 @@ export class TeamManager {
     if (live) return live;
     const stored = await this.get(id);
     if (!stored) throw new Error(`unknown team: ${id}`);
-    if (stored.owner.hostPid !== process.pid && processAlive(stored.owner.hostPid)) {
+    if (stored.owner.hostPid !== process.pid && hostAlive(stored.owner.hostPid)) {
       throw new Error(`team ${id} is run by another pi-delegate process (pid ${stored.owner.hostPid})`);
     }
     this.teams.set(id, stored);
@@ -475,7 +476,8 @@ export class TeamManager {
   async recoverInterrupted(): Promise<string[]> {
     const recovered: string[] = [];
     for (const team of await this.list()) {
-      if (team.status !== "active" || this.teams.has(team.id) || processAlive(team.owner.hostPid)) continue;
+      if (team.status !== "active" || this.teams.has(team.id)) continue;
+      if (team.owner.hostPid !== process.pid && hostAlive(team.owner.hostPid)) continue;
       for (const member of team.members) {
         if (member.currentTask) {
           const task = team.tasks.find((t) => t.id === member.currentTask);

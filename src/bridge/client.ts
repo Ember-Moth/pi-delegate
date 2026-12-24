@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { type BridgeConfig, configFingerprint } from "./config.ts";
 import { ensureToken } from "./daemon.ts";
+import { daemonArgs } from "./lock.ts";
 import type { CallContext } from "./service.ts";
 import { SocketClient } from "./socket.ts";
 
@@ -128,7 +129,7 @@ export class DaemonClient {
     const env = Object.fromEntries(
       Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE_") && key !== "CLAUDECODE"),
     );
-    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--daemon"], {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...daemonArgs(this.config.home)], {
       detached: true,
       stdio: ["ignore", out, out],
       env,

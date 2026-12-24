@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { appendProgress, decideNextRound } from "./autopilot.ts";
 import type { BridgeConfig } from "./config.ts";
 import { type InputAnswer, Job } from "./job.ts";
+import { hostAlive } from "./process.ts";
 import {
   type AutopilotState,
   type JobOwner,
@@ -43,16 +44,6 @@ export interface MergeOutcome {
   action: MergeAction;
   apply?: ApplyResult;
   message: string;
-}
-
-export function processAlive(pid: number | undefined): boolean {
-  if (!pid) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -194,7 +185,7 @@ export class JobManager {
       const records = await Promise.all(ids.map((id) => readRecord(join(this.config.jobsDir, id, "job.json"))));
       for (const record of records) {
         if (!record) continue;
-        if (!TERMINAL_STATES.has(record.state) && !processAlive(record.owner?.hostPid)) {
+        if (!TERMINAL_STATES.has(record.state) && !hostAlive(record.owner?.hostPid)) {
           record.warnings = [...record.warnings, "this job's bridge process ended before the job finished"];
         }
         byId.set(record.id, record);
@@ -281,7 +272,7 @@ export class JobManager {
     const worktree = await this.worktrees.load(rootId);
     if (worktree?.activeJob && !this.jobs.has(worktree.activeJob)) {
       const other = await this.find(worktree.activeJob);
-      if (other && !TERMINAL_STATES.has(other.state) && processAlive(other.owner?.hostPid)) return other.id;
+      if (other && !TERMINAL_STATES.has(other.state) && hostAlive(other.owner?.hostPid)) return other.id;
     }
     return undefined;
   }
@@ -306,7 +297,9 @@ export class JobManager {
       if (!ID_PATTERN.test(id) || this.jobs.has(id)) continue;
       const path = join(this.config.jobsDir, id, "job.json");
       const record = await readRecord(path);
-      if (!record || TERMINAL_STATES.has(record.state) || processAlive(record.owner?.hostPid)) continue;
+      if (!record || TERMINAL_STATES.has(record.state)) continue;
+      // Our own pid in a job we do not know: an earlier host had the same pid.
+      if (record.owner?.hostPid !== process.pid && hostAlive(record.owner?.hostPid)) continue;
       record.state = "aborted";
       record.stopReason =
         "interrupted: pi-delegate stopped while the job ran (crash, reboot, or daemon exit); continue it with pi_follow_up";

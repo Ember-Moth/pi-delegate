@@ -7258,9 +7258,9 @@ var require_dist = __commonJS({
 });
 
 // src/bridge/index.ts
-import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync3, unlinkSync as unlinkSync3 } from "node:fs";
+import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync4, unlinkSync as unlinkSync3 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 
 // node_modules/.pnpm/zod@4.6.7/node_modules/zod/v3/helpers/util.js
 var util;
@@ -23561,8 +23561,8 @@ var StdioServerTransport = class {
 
 // src/bridge/client.ts
 import { spawn as spawn4 } from "node:child_process";
-import { existsSync as existsSync11, mkdirSync as mkdirSync2, openSync } from "node:fs";
-import { join as join11 } from "node:path";
+import { existsSync as existsSync11, mkdirSync as mkdirSync3, openSync } from "node:fs";
+import { join as join12 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/bridge/config.ts
@@ -23686,24 +23686,138 @@ function configFingerprint(env = process.env) {
 
 // src/bridge/daemon.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { appendFileSync, existsSync as existsSync10, mkdirSync, readFileSync, rmSync, unlinkSync as unlinkSync2, writeFileSync } from "node:fs";
-import { join as join10 } from "node:path";
+import { appendFileSync, existsSync as existsSync10, mkdirSync as mkdirSync2, readFileSync as readFileSync3, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { join as join11 } from "node:path";
 
-// src/bridge/manager.ts
-import { randomBytes } from "node:crypto";
-import { existsSync as existsSync4 } from "node:fs";
-import { readdir, readFile as readFile3, writeFile as writeFile3 } from "node:fs/promises";
-import { join as join5 } from "node:path";
+// src/bridge/lock.ts
+import { createHash as createHash2 } from "node:crypto";
+import { mkdirSync, readFileSync as readFileSync2, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join as join2 } from "node:path";
+
+// src/bridge/process.ts
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+function processAlive(pid) {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function commandOf(pid) {
+  try {
+    if (process.platform === "linux") {
+      return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim();
+    }
+    return execFileSync("ps", ["-ww", "-o", "command=", "-p", String(pid)], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 5e3
+    }).trim();
+  } catch {
+    return void 0;
+  }
+}
+function hostAlive(pid) {
+  if (!pid || !processAlive(pid)) return false;
+  if (pid === process.pid) return true;
+  const command = commandOf(pid);
+  return command === void 0 ? processAlive(pid) : command.includes("pi-bridge.mjs");
+}
+
+// src/bridge/lock.ts
+var UNFINISHED_MS = 2e3;
+var lockDirOf = (home) => join2(home, "daemon.lock");
+var sleep = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
+function daemonArgs(home) {
+  return ["--daemon", `--home-id=${homeId(home)}`];
+}
+function homeId(home) {
+  return createHash2("sha1").update(realpathSync(home)).digest("hex").slice(0, 12);
+}
+async function acquireDaemonLock(home, log) {
+  const lockDir = lockDirOf(home);
+  for (; ; ) {
+    try {
+      mkdirSync(lockDir);
+      writeFileSync(join2(lockDir, "pid"), `${process.pid}
+`, { flag: "wx" });
+      return void 0;
+    } catch (error2) {
+      ignore(error2, "EEXIST", "ENOENT");
+    }
+    const owner = readOwner(lockDir);
+    if (owner === void 0 && age(lockDir) < UNFINISHED_MS) {
+      await sleep(50);
+      continue;
+    }
+    if (owner !== void 0 && isDaemonOf(home, owner)) return owner;
+    if (takeOver(lockDir, owner)) {
+      log(`took over the lock left by pid ${owner ?? "?"}`);
+      return void 0;
+    }
+    await sleep(50);
+  }
+}
+function releaseDaemonLock(home) {
+  const lockDir = lockDirOf(home);
+  if (readOwner(lockDir) === process.pid) rmSync(lockDir, { recursive: true, force: true });
+}
+function isDaemonOf(home, pid) {
+  if (pid === process.pid || !processAlive(pid)) return false;
+  const command = commandOf(pid);
+  if (command === void 0) return processAlive(pid);
+  const daemon = /pi-bridge\.mjs --daemon(?: --home-id=(\w+))?/.exec(command);
+  return daemon !== null && (daemon[1] === void 0 || daemon[1] === homeId(home));
+}
+function takeOver(lockDir, stale) {
+  const claim2 = join2(lockDir, "takeover");
+  try {
+    mkdirSync(claim2);
+  } catch (error2) {
+    ignore(error2, "EEXIST", "ENOENT");
+    if (age(claim2) > UNFINISHED_MS) rmSync(claim2, { recursive: true, force: true });
+    return false;
+  }
+  try {
+    if (readOwner(lockDir) !== stale) return false;
+    writeFileSync(join2(claim2, "pid"), `${process.pid}
+`);
+    renameSync(join2(claim2, "pid"), join2(lockDir, "pid"));
+    return true;
+  } finally {
+    rmSync(claim2, { recursive: true, force: true });
+  }
+}
+function readOwner(lockDir) {
+  try {
+    return Number(readFileSync2(join2(lockDir, "pid"), "utf8").trim()) || void 0;
+  } catch {
+    return void 0;
+  }
+}
+function age(path) {
+  try {
+    return Date.now() - statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+function ignore(error2, ...codes) {
+  if (!codes.includes(error2.code ?? "")) throw error2;
+}
 
 // src/bridge/autopilot.ts
 import { existsSync as existsSync2 } from "node:fs";
 import { appendFile, mkdir, readFile } from "node:fs/promises";
-import { join as join2 } from "node:path";
+import { join as join3 } from "node:path";
 var MAX_STALLED_ROUNDS = 2;
 var MIN_ROUND_S = 120;
 var PROGRESS_IN_PROMPT = 8e3;
 function progressPath(config2, rootId) {
-  return join2(config2.threadsDir, rootId, "progress.md");
+  return join3(config2.threadsDir, rootId, "progress.md");
 }
 function bullets(items) {
   return (items ?? []).map((item) => `- ${item}`);
@@ -23711,7 +23825,7 @@ function bullets(items) {
 async function appendProgress(config2, s) {
   const rootId = s.spec.rootId ?? s.id;
   const path = progressPath(config2, rootId);
-  await mkdir(join2(config2.threadsDir, rootId), { recursive: true });
+  await mkdir(join3(config2.threadsDir, rootId), { recursive: true });
   const round = s.spec.autopilot ? `Round ${s.spec.autopilot.round}` : s.spec.parentId ? "Follow-up" : "Start";
   const when = new Date(s.endedAt ?? Date.now()).toISOString().replace("T", " ").slice(0, 16);
   const lines = [
@@ -23840,11 +23954,10 @@ ${progress}` : `There is no progress log yet (${path}).`
   return lines.join("\n");
 }
 
-// src/bridge/job.ts
-import { createWriteStream } from "node:fs";
-import { mkdir as mkdir3, writeFile as writeFile2 } from "node:fs/promises";
-import { tmpdir as tmpdir2 } from "node:os";
-import { delimiter, dirname as dirname3, join as join4, resolve as resolve2 } from "node:path";
+// src/bridge/cleanup.ts
+import { existsSync as existsSync3 } from "node:fs";
+import { readdir, readFile as readFile2, rm, stat } from "node:fs/promises";
+import { join as join4 } from "node:path";
 
 // src/bridge/git.ts
 import { spawn } from "node:child_process";
@@ -23901,260 +24014,6 @@ async function gitText(cwd, args) {
   return (await git(cwd, args)).stdout.trim();
 }
 
-// src/bridge/prompt.ts
-function buildSystemAppend(spec, context) {
-  const lines = [
-    "# Delegated task mode",
-    "",
-    'You are running as a delegated sub-agent. Another AI agent (the "lead") gave you a task and will read your final report. No human is watching this session. You cannot ask questions while you work; the lead may send you short steering messages.',
-    "",
-    '- Work autonomously until the task is complete. When information is missing, make a reasonable assumption and state it in the report. If you cannot proceed at all, stop and report status "blocked" with open_questions.',
-    "- Stay inside the scope of the task. Do not make unrelated changes, and do not commit, push, or publish anything unless the task says so.",
-    "- Verify instead of guessing: read the code, run the checks you have tools for. Cite file paths with line numbers (path:line).",
-    `- Finish by calling ${REPORT_TOOL} exactly once, as your final action. The lead reads ${REPORT_TOOL}, not your chat text, so put everything the lead needs into it: a concise summary, findings, changed files, commands you ran, test results, open questions, and next steps.`,
-    `- If you run short of time or budget, stop and call ${REPORT_TOOL} with status "partial" and what remains.`,
-    "- Some tool calls are blocked or need the lead's approval by policy. If a call is blocked, do not try to work around it; find another way or explain in the report."
-  ];
-  if (!context.canWrite) {
-    lines.push(
-      context.bash === "none" ? "- Your tools are read-only. Do not try to modify files; describe proposed changes in the report instead." : "- This job is read-only: bash is limited to commands that do not change files. Describe proposed changes in the report instead."
-    );
-  }
-  if (context.worktree) {
-    lines.push(
-      `- You work in an isolated git worktree on branch ${context.worktree.branch}. Your changes are committed for you when you finish and the lead reviews and merges them. Do not commit, switch branches, or rewrite history yourself.`
-    );
-  }
-  if (spec.parentId && !spec.autopilot && !spec.team && !spec.retryOf) {
-    lines.push(
-      `- This is a follow-up in an existing session. The new message is the lead's next instruction; call ${REPORT_TOOL} again when you finish it.`
-    );
-  }
-  if (spec.autopilot) {
-    lines.push(
-      `- Autopilot: this task may take many rounds (at most ${spec.autopilot.maxRounds}). Work in solid increments. End each round by calling ${REPORT_TOOL}: "partial" with precise next_steps while work remains, "done" only when the whole task is complete, "blocked" if you cannot continue without the lead. The next round starts automatically.`
-    );
-  }
-  if (context.progressPath) {
-    lines.push(
-      `- The progress log of this task is at ${context.progressPath}; it is written from your reports. Read it when you need the history.`
-    );
-  }
-  if (spec.team) {
-    lines.push(
-      "",
-      "# Team mode",
-      "",
-      `You are "${spec.team.member}", a member of a team of agents working on a shared goal. The lead agent coordinates; teammates work in parallel in their own worktrees, and finished tasks are merged into the team branch.`,
-      '- Each round you get one task from the shared task board. Do that task, then call report_result: "done" when it is complete, "partial" with next_steps if more work on it remains, "blocked" if you need something you cannot get.',
-      "- team_board shows the goal, the tasks, who works on what, and recent messages. Use team_add_task for follow-up work you discover (do not expand your own task), team_note to leave information on a task, and team_send to message the lead or a teammate.",
-      "- Keep messages short and actionable. Do not wait for replies; continue with what you can do."
-    );
-  }
-  if (spec.systemPrompt?.trim()) {
-    lines.push("", "# Role and instructions from the lead", "", spec.systemPrompt.trim());
-  }
-  return `${lines.join("\n")}
-`;
-}
-function budgetSteer(reason) {
-  return `Budget reached (${reason}). Stop working now and call ${REPORT_TOOL} with status "partial": summarize what you found or did, and list what remains in next_steps.`;
-}
-function leadSteer(message2) {
-  return `Message from the lead agent: ${message2}`;
-}
-
-// src/bridge/rpc.ts
-import { spawn as spawn2 } from "node:child_process";
-import { StringDecoder } from "node:string_decoder";
-var STDERR_KEEP = 64 * 1024;
-function readJsonl(stream, onLine) {
-  const decoder = new StringDecoder("utf8");
-  let buffer = "";
-  const emit = (line) => {
-    const trimmed = line.endsWith("\r") ? line.slice(0, -1) : line;
-    if (trimmed.length > 0) onLine(trimmed);
-  };
-  stream.on("data", (chunk) => {
-    const text2 = typeof chunk === "string" ? chunk : decoder.write(chunk);
-    let start = 0;
-    for (let nl = text2.indexOf("\n"); nl !== -1; nl = text2.indexOf("\n", start)) {
-      emit(buffer + text2.slice(start, nl));
-      buffer = "";
-      start = nl + 1;
-    }
-    buffer += text2.slice(start);
-  });
-  stream.on("end", () => {
-    emit(buffer + decoder.end());
-    buffer = "";
-  });
-}
-var RpcError = class extends Error {
-  command;
-  constructor(command, message2) {
-    super(message2);
-    this.name = "RpcError";
-    this.command = command;
-  }
-};
-var PiRpcProcess = class {
-  child;
-  pending = /* @__PURE__ */ new Map();
-  nextId = 0;
-  stderrBuf = "";
-  exitInfo;
-  exitWaiters = [];
-  options;
-  constructor(options) {
-    this.options = options;
-  }
-  get pid() {
-    return this.child?.pid;
-  }
-  get exited() {
-    return this.exitInfo;
-  }
-  start() {
-    if (this.child) throw new Error("pi process already started");
-    const child = spawn2(this.options.bin, ["--mode", "rpc", ...this.options.args], {
-      cwd: this.options.cwd,
-      env: this.options.env,
-      stdio: ["pipe", "pipe", "pipe"],
-      // Own process group, so a forced stop also reaches commands pi started.
-      detached: process.platform !== "win32"
-    });
-    this.child = child;
-    readJsonl(child.stdout, (line) => this.handleLine(line));
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk) => {
-      this.stderrBuf = (this.stderrBuf + chunk).slice(-STDERR_KEEP);
-      this.options.onStderr?.(chunk);
-    });
-    child.stdin.on("error", () => {
-    });
-    child.once("error", (error2) => this.markExited({ code: null, signal: null, spawnError: error2.message }));
-    child.once("close", (code, signal) => this.markExited({ code, signal }));
-    child.once("exit", (code, signal) => {
-      setTimeout(() => this.markExited({ code, signal }), 1e3).unref();
-    });
-  }
-  /** Last part of pi's stderr, for diagnostics. */
-  stderrTail(maxChars = 4e3) {
-    return this.stderrBuf.slice(-maxChars).trim();
-  }
-  /** Send a command and resolve with its `data`; rejects on `success: false`, exit, or timeout. */
-  request(command, timeoutMs = 3e4) {
-    if (this.exitInfo) return Promise.reject(this.exitError());
-    const id = `bridge-${++this.nextId}`;
-    return new Promise((resolve4, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new RpcError(command.type, `pi did not answer ${command.type} within ${Math.round(timeoutMs / 1e3)}s`));
-      }, timeoutMs);
-      this.pending.set(id, { resolve: resolve4, reject, timer });
-      if (!this.write({ ...command, id })) {
-        clearTimeout(timer);
-        this.pending.delete(id);
-        reject(this.exitError());
-      }
-    });
-  }
-  /** Write a record that has no response, such as `extension_ui_response`. */
-  write(record2) {
-    const stdin = this.child?.stdin;
-    if (!stdin || stdin.destroyed || !stdin.writable || this.exitInfo) return false;
-    stdin.write(`${JSON.stringify(record2)}
-`);
-    return true;
-  }
-  waitForExit(timeoutMs) {
-    if (this.exitInfo) return Promise.resolve(this.exitInfo);
-    return new Promise((resolve4) => {
-      const timer = setTimeout(() => resolve4(void 0), timeoutMs);
-      this.exitWaiters.push((info) => {
-        clearTimeout(timer);
-        resolve4(info);
-      });
-    });
-  }
-  /**
-   * Orderly shutdown: close stdin (pi disposes the runtime and waits for
-   * pending work), then SIGTERM, then SIGKILL to the process group.
-   */
-  async stop(graceMs) {
-    const child = this.child;
-    if (!child || this.exitInfo) return this.exitInfo;
-    child.stdin.end();
-    if (await this.waitForExit(graceMs)) return this.exitInfo;
-    this.signal("SIGTERM");
-    if (await this.waitForExit(Math.min(graceMs, 3e3))) return this.exitInfo;
-    this.signal("SIGKILL");
-    return this.waitForExit(2e3);
-  }
-  /** Immediate termination, for bridge shutdown. */
-  kill() {
-    if (!this.child || this.exitInfo) return;
-    this.child.stdin.end();
-    this.signal("SIGTERM");
-  }
-  signal(signal) {
-    const pid = this.child?.pid;
-    if (pid === void 0) return;
-    try {
-      if (process.platform !== "win32") process.kill(-pid, signal);
-      else this.child?.kill(signal);
-    } catch {
-      try {
-        this.child?.kill(signal);
-      } catch {
-      }
-    }
-  }
-  handleLine(line) {
-    let record2;
-    try {
-      record2 = JSON.parse(line);
-    } catch {
-      return;
-    }
-    if (record2.type === "response" && typeof record2.id === "string") {
-      const pending = this.pending.get(record2.id);
-      if (pending) {
-        this.pending.delete(record2.id);
-        clearTimeout(pending.timer);
-        if (record2.success === false) {
-          pending.reject(new RpcError(String(record2.command ?? "?"), String(record2.error ?? "command failed")));
-        } else {
-          pending.resolve(record2.data);
-        }
-        return;
-      }
-    }
-    this.options.onRecord(record2);
-  }
-  exitError() {
-    const info = this.exitInfo;
-    if (info?.spawnError) return new Error(`could not start pi: ${info.spawnError}`);
-    const how = info ? `code=${info.code ?? "null"} signal=${info.signal ?? "null"}` : "not running";
-    const tail = this.stderrTail(1500);
-    return new Error(`pi exited (${how})${tail ? `
-${tail}` : ""}`);
-  }
-  markExited(info) {
-    if (this.exitInfo) return;
-    this.exitInfo = info;
-    const error2 = this.exitError();
-    for (const pending of this.pending.values()) {
-      clearTimeout(pending.timer);
-      pending.reject(error2);
-    }
-    this.pending.clear();
-    for (const waiter of this.exitWaiters.splice(0)) waiter(info);
-    this.options.onExit?.(info);
-  }
-};
-
 // src/bridge/types.ts
 var THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 var ISOLATION_MODES = ["none", "worktree"];
@@ -24163,1579 +24022,27 @@ function canWrite(tools) {
 }
 var TERMINAL_STATES = /* @__PURE__ */ new Set(["succeeded", "failed", "aborted", "timed_out"]);
 
-// src/bridge/worktree.ts
-import { execFile } from "node:child_process";
-import { createHash as createHash2 } from "node:crypto";
-import { existsSync as existsSync3, lstatSync, realpathSync } from "node:fs";
-import { cp, mkdir as mkdir2, readFile as readFile2, rm, rmdir, stat, symlink, writeFile } from "node:fs/promises";
-import { basename, dirname as dirname2, join as join3, relative } from "node:path";
-import { promisify } from "node:util";
-var execFileAsync = promisify(execFile);
-var MAX_UNTRACKED_FILE = 5 * 1024 * 1024;
-var MAX_UNTRACKED_TOTAL = 100 * 1024 * 1024;
-var LOCK_STALE_MS = 5 * 60 * 1e3;
-var LOCK_WAIT_MS = 120 * 1e3;
-function real(path) {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-}
-async function repoRootOf(cwd) {
-  const result = await git(cwd, ["rev-parse", "--show-toplevel"], { allowFail: true }).catch(() => void 0);
-  return result && result.code === 0 ? result.stdout.trim() : void 0;
-}
-async function summarize(cwd, base, head) {
-  const nameStatus = await gitText(cwd, ["diff", "--name-status", "-M", base, head]);
-  const files = nameStatus.split("\n").filter(Boolean).map((line) => {
-    const parts = line.split("	");
-    const status = (parts[0] ?? "M").charAt(0);
-    return { status, path: parts.at(-1) ?? "" };
-  });
-  let insertions = 0;
-  let deletions = 0;
-  for (const line of (await gitText(cwd, ["diff", "--numstat", "-M", base, head])).split("\n")) {
-    const [added, removed] = line.split("	");
-    insertions += Number(added) || 0;
-    deletions += Number(removed) || 0;
-  }
-  return { files, insertions, deletions };
-}
-var Worktrees = class {
-  config;
-  log;
-  locks = /* @__PURE__ */ new Map();
-  constructor(config2, log) {
-    this.config = config2;
-    this.log = log;
-  }
-  recordPath(rootId) {
-    return join3(this.config.worktreesDir, `${rootId}.json`);
-  }
-  async load(rootId) {
-    try {
-      return JSON.parse(await readFile2(this.recordPath(rootId), "utf8"));
-    } catch {
-      return void 0;
-    }
-  }
-  async save(record2) {
-    record2.updatedAt = Date.now();
-    await mkdir2(this.config.worktreesDir, { recursive: true });
-    await writeFile(this.recordPath(record2.rootId), `${JSON.stringify(record2, null, 2)}
-`);
-  }
-  /**
-   * Add a worktree on a new branch: from `from` (default HEAD), optionally
-   * with a snapshot commit of the repository's uncommitted and untracked
-   * changes, with submodules and dependency directories. Call inside withRepoLock.
-   */
-  async prepare(options) {
-    const { top, path, branch, subdir } = options;
-    const origin = options.from ?? (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).stdout.trim();
-    if (!origin) throw new Error(`the repository at ${top} has no commits yet; worktree isolation needs one`);
-    await mkdir2(dirname2(path), { recursive: true });
-    await git(top, ["worktree", "add", "--quiet", "-b", branch, path, origin]);
-    const snapshot = { trackedChanges: false, untrackedFiles: 0, skipped: [] };
-    if (options.includeUncommitted) await this.copyUncommitted(top, path, snapshot);
-    if (snapshot.trackedChanges || snapshot.untrackedFiles > 0) {
-      await git(path, ["add", "-A"]);
-      await git(path, ["commit", "--quiet", "--no-verify", "-m", "pi-delegate: snapshot of uncommitted changes"]);
-    }
-    const base = await gitText(path, ["rev-parse", "HEAD"]);
-    await this.initSubmodules(path, snapshot);
-    const deps = await this.provideDependencies(top, path, subdir);
-    return { origin, base, snapshot, deps };
-  }
-  /** Run `task` while holding the repository's lock (in this process and across bridge processes). */
-  withRepoLock(repoRoot, task) {
-    return this.withLock(repoRoot, task);
-  }
-  async create(rootId, cwd, includeUncommitted) {
-    const top = await repoRootOf(cwd);
-    if (!top) throw new Error(`isolation "worktree" needs cwd inside a git repository: ${cwd}`);
-    return this.withLock(top, async () => {
-      const subdir = relative(real(top), real(cwd));
-      const path = join3(this.config.worktreesDir, `${basename(top)}-${rootId}`);
-      const branch = `pi-delegate/${rootId}`;
-      const { origin, base, snapshot, deps } = await this.prepare({ top, path, branch, subdir, includeUncommitted });
-      const record2 = {
-        rootId,
-        repoRoot: top,
-        path,
-        branch,
-        base,
-        origin,
-        subdir,
-        deps,
-        status: "active",
-        snapshot,
-        createdAt: Date.now(),
-        updatedAt: Date.now()
-      };
-      await this.save(record2);
-      this.log(`worktree ${rootId}: created ${path} (${branch}) from ${origin.slice(0, 8)}`);
-      return record2;
-    });
-  }
-  /** Commit whatever the job left in the worktree and refresh the change summary. */
-  async commitRun(record2, jobId, message2) {
-    if (!existsSync3(record2.path)) throw new Error(`worktree is missing: ${record2.path}`);
-    await git(record2.path, ["add", "-A"]);
-    for (const dir of record2.deps.dirs) await git(record2.path, ["reset", "--quiet", "--", dir], { allowFail: true });
-    const staged = await git(record2.path, ["diff", "--cached", "--quiet"], { allowFail: true });
-    if (staged.code !== 0) {
-      await git(record2.path, ["commit", "--quiet", "--no-verify", "-m", `pi-delegate ${jobId}: ${message2}`]);
-    }
-    record2.head = await gitText(record2.path, ["rev-parse", "HEAD"]);
-    record2.changes = await summarize(record2.path, record2.base, record2.head);
-    await this.save(record2);
-    return record2;
-  }
-  /**
-   * Commit the worktree's current state while a job is still running. Best
-   * effort: skipped when pi holds the index lock. Returns whether it committed.
-   */
-  async checkpoint(record2, jobId) {
-    if (!existsSync3(record2.path)) return false;
-    const add = await git(record2.path, ["add", "-A"], { allowFail: true });
-    if (add.code !== 0) return false;
-    for (const dir of record2.deps.dirs) await git(record2.path, ["reset", "--quiet", "--", dir], { allowFail: true });
-    const staged = await git(record2.path, ["diff", "--cached", "--quiet"], { allowFail: true });
-    if (staged.code === 0) return false;
-    const commit = await git(
-      record2.path,
-      ["commit", "--quiet", "--no-verify", "-m", `pi-delegate ${jobId}: checkpoint`],
-      {
-        allowFail: true
-      }
-    );
-    return commit.code === 0;
-  }
-  /** The job's changes (base..head) as a binary patch. */
-  async patch(record2) {
-    const head = record2.head ?? await gitText(record2.path, ["rev-parse", "HEAD"]);
-    return (await git(record2.repoRoot, ["diff", "--binary", "-M", record2.base, head])).stdoutBuffer;
-  }
-  /**
-   * Apply the job's changes to the repository's working tree. A clean apply
-   * removes the worktree and branch; conflicts keep the branch for a retry.
-   */
-  async apply(record2) {
-    return this.withLock(record2.repoRoot, async () => {
-      const files = record2.changes?.files ?? [];
-      const patch = await this.patch(record2);
-      if (patch.length === 0) {
-        await this.remove(record2, false, "merged");
-        return { outcome: "empty", files: [], conflicts: [], message: "The job made no changes; worktree removed." };
-      }
-      const check = await git(record2.repoRoot, ["apply", "--check", "--whitespace=nowarn"], {
-        input: patch,
-        allowFail: true
-      });
-      if (check.code === 0) {
-        await git(record2.repoRoot, ["apply", "--whitespace=nowarn"], { input: patch });
-        await this.remove(record2, false, "merged");
-        return {
-          outcome: "applied",
-          files,
-          conflicts: [],
-          message: "Applied to the working tree (unstaged). The worktree and branch were removed."
-        };
-      }
-      const threeWay = await git(record2.repoRoot, ["apply", "--3way", "--whitespace=nowarn"], {
-        input: patch,
-        allowFail: true
-      });
-      const unmerged = (await gitText(record2.repoRoot, ["diff", "--name-only", "--diff-filter=U"])).split("\n").filter(Boolean);
-      if (threeWay.code === 0) {
-        await this.remove(record2, false, "merged");
-        return {
-          outcome: "applied",
-          files,
-          conflicts: [],
-          message: "Applied with a 3-way merge (changes are staged). The worktree and branch were removed."
-        };
-      }
-      if (unmerged.length > 0) {
-        await this.remove(record2, true, "kept");
-        return {
-          outcome: "conflicts",
-          files,
-          conflicts: unmerged,
-          message: `Applied with conflicts; resolve the conflict markers in the listed files. Branch ${record2.branch} was kept.`
-        };
-      }
-      return {
-        outcome: "failed",
-        files,
-        conflicts: [],
-        message: `Nothing was applied: ${(threeWay.stderr || check.stderr).trim().slice(0, 1500)}
-The worktree is still active; merge branch ${record2.branch} manually or discard it.`
-      };
-    });
-  }
-  /** Remove the worktree directory; keep or delete the branch. */
-  async remove(record2, keepBranch, status) {
-    await git(record2.repoRoot, ["worktree", "remove", "--force", record2.path], { allowFail: true });
-    if (existsSync3(record2.path)) {
-      await rm(record2.path, { recursive: true, force: true });
-      await git(record2.repoRoot, ["worktree", "prune"], { allowFail: true });
-    }
-    if (!keepBranch) await git(record2.repoRoot, ["branch", "-D", record2.branch], { allowFail: true });
-    record2.status = status;
-    record2.activeJob = void 0;
-    await this.save(record2);
-    this.log(`worktree ${record2.rootId}: ${status}`);
-  }
-  async copyUncommitted(top, path, snapshot) {
-    const patch = (await git(top, ["diff", "--binary", "HEAD"])).stdoutBuffer;
-    if (patch.length > 0) {
-      const applied = await git(path, ["apply", "--whitespace=nowarn"], { input: patch, allowFail: true });
-      if (applied.code === 0) snapshot.trackedChanges = true;
-      else snapshot.skipped.push(`uncommitted changes to tracked files (git apply: ${applied.stderr.trim()})`);
-    }
-    const untracked = (await git(top, ["ls-files", "--others", "--exclude-standard", "-z"])).stdout.split("\0").filter(Boolean);
-    let total = 0;
-    for (const file of untracked) {
-      const source = join3(top, file);
-      let size = 0;
-      try {
-        const info = lstatSync(source);
-        if (!info.isFile() && !info.isSymbolicLink()) continue;
-        size = info.size;
-      } catch {
-        continue;
-      }
-      if (size > MAX_UNTRACKED_FILE || total + size > MAX_UNTRACKED_TOTAL) {
-        snapshot.skipped.push(file);
-        continue;
-      }
-      total += size;
-      const target = join3(path, file);
-      await mkdir2(dirname2(target), { recursive: true });
-      await cp(source, target, { verbatimSymlinks: true });
-      snapshot.untrackedFiles += 1;
-    }
-  }
-  /**
-   * Provide ignored dependency directories (node_modules, .venv, ...) so
-   * tests can run in the worktree. "clone" makes copy-on-write clones, which
-   * the job can change without touching the repository's copy; where the
-   * file system cannot clone, the directory is left out rather than shared.
-   */
-  async provideDependencies(top, path, subdir) {
-    const mode = this.config.worktreeDeps;
-    const deps = { mode, dirs: [], failed: [] };
-    if (mode === "none") return deps;
-    for (const dir of [.../* @__PURE__ */ new Set(["", subdir])]) {
-      for (const name of this.config.worktreeDepDirs) {
-        const rel = join3(dir, name);
-        const source = join3(top, rel);
-        const target = join3(path, rel);
-        try {
-          if (!(await stat(source)).isDirectory() || existsSync3(target)) continue;
-        } catch {
-          continue;
-        }
-        const ignored = await git(top, ["check-ignore", "-q", rel], { allowFail: true });
-        if (ignored.code !== 0) continue;
-        await mkdir2(dirname2(target), { recursive: true });
-        if (mode === "link") {
-          await symlink(source, target, "dir");
-          deps.dirs.push(rel);
-          continue;
-        }
-        try {
-          await cloneTree(source, target);
-          deps.dirs.push(rel);
-        } catch (error2) {
-          await rm(target, { recursive: true, force: true });
-          deps.failed.push(`${rel} (${error2 instanceof Error ? error2.message.split("\n")[0] : String(error2)})`);
-        }
-      }
-    }
-    return deps;
-  }
-  /** Check out submodules in the worktree (best effort; may need the network). */
-  async initSubmodules(path, snapshot) {
-    if (!existsSync3(join3(path, ".gitmodules"))) return;
-    const result = await git(
-      path,
-      ["-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive", "--quiet"],
-      { allowFail: true }
-    );
-    if (result.code !== 0)
-      snapshot.skipped.push(`submodules (git submodule update: ${result.stderr.trim().slice(0, 300)})`);
-  }
-  /**
-   * Serialize git operations per repository: within this process with a
-   * promise chain, and across bridge processes (several Claude Code sessions)
-   * with a lock directory.
-   */
-  async withLock(key, task) {
-    const previous = this.locks.get(key) ?? Promise.resolve();
-    const next = previous.catch(() => {
-    }).then(() => this.withFileLock(key, task));
-    this.locks.set(
-      key,
-      next.catch(() => {
-      })
-    );
-    return next;
-  }
-  async withFileLock(key, task) {
-    const lockDir = join3(this.config.worktreesDir, ".locks", createHash2("sha1").update(key).digest("hex").slice(0, 16));
-    await mkdir2(dirname2(lockDir), { recursive: true });
-    const deadline = Date.now() + LOCK_WAIT_MS;
-    for (; ; ) {
-      try {
-        await mkdir2(lockDir);
-        await writeFile(join3(lockDir, "owner"), `${process.pid}
-`);
-        break;
-      } catch (error2) {
-        if (error2.code !== "EEXIST") throw error2;
-        if (await lockIsStale(lockDir)) {
-          await rm(lockDir, { recursive: true, force: true });
-          continue;
-        }
-        if (Date.now() > deadline) throw new Error(`timed out waiting for the git lock on ${key}`);
-        await new Promise((resolve4) => setTimeout(resolve4, 150));
-      }
-    }
-    try {
-      return await task();
-    } finally {
-      await rm(join3(lockDir, "owner"), { force: true });
-      await rmdir(lockDir).catch(() => {
-      });
-    }
-  }
-};
-async function cloneTree(source, target) {
-  const args = process.platform === "darwin" ? ["-cR", source, target] : ["-a", "--reflink=always", "--", source, target];
-  await execFileAsync("cp", args, { maxBuffer: 16 * 1024 * 1024 });
-}
-async function lockIsStale(lockDir) {
-  let age;
-  try {
-    age = Date.now() - (await stat(lockDir)).mtimeMs;
-  } catch {
-    return false;
-  }
-  if (age > LOCK_STALE_MS) return true;
-  const owner = Number((await readFile2(join3(lockDir, "owner"), "utf8").catch(() => "")).trim());
-  if (!owner) return age > 5e3;
-  try {
-    process.kill(owner, 0);
-    return false;
-  } catch (error2) {
-    return error2.code === "ESRCH";
-  }
-}
-
-// src/bridge/job.ts
-var RECENT_LIMIT = 30;
-var BUDGET_GRACE_TURNS = 3;
-var DIALOG_METHODS = /* @__PURE__ */ new Set(["select", "confirm", "input", "editor"]);
-var WRITE_TOOLS = /* @__PURE__ */ new Set(["write", "edit"]);
-var TEAM_TOOLS = ["team_board", "team_add_task", "team_send", "team_note"];
-function oneLine(text2, max) {
-  const flat = text2.replace(/\s+/g, " ").trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}\u2026` : flat;
-}
-function summarizeArgs(args) {
-  if (!args || typeof args !== "object") return "";
-  const record2 = args;
-  for (const key of ["command", "path", "pattern", "query", "url", "status"]) {
-    const value = record2[key];
-    if (typeof value === "string" && value) return oneLine(value, 120);
-  }
-  return oneLine(JSON.stringify(record2), 120);
-}
-function textOf(content) {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content.filter(
-    (block) => block?.type === "text" && typeof block.text === "string"
-  ).map((block) => block.text).join("\n").trim();
-}
-function num(value) {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}
-function asReport(value) {
-  if (!value || typeof value !== "object") return void 0;
-  const report = value;
-  if (typeof report.status !== "string" || typeof report.summary !== "string") return void 0;
-  return report;
-}
-var Job = class {
-  id;
-  spec;
-  createdAt = Date.now();
-  paths;
-  deps;
-  state = "queued";
-  proc;
-  startedAt;
-  endedAt;
-  model;
-  sessionId;
-  sessionFile;
-  turns = 0;
-  toolCalls = 0;
-  policyBlocks = 0;
-  activity;
-  recent = [];
-  warnings = [];
-  filesWritten = /* @__PURE__ */ new Set();
-  pending = /* @__PURE__ */ new Map();
-  usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
-  report;
-  lastAssistantText;
-  lastStop;
-  fatalError;
-  error;
-  stderrTail;
-  worktree;
-  next;
-  chainEnd;
-  checkpointTimer;
-  stopRequest;
-  budgetSteeredAtTurn;
-  costUnknownWarned = false;
-  /** Set while an interrupting steer aborts the current run; its aborted settle is not the end of the job. */
-  interrupting = false;
-  runningTools = /* @__PURE__ */ new Map();
-  listeners = /* @__PURE__ */ new Set();
-  timeoutTimer;
-  finishing;
-  /** Terminal and its follow-up work (next autopilot round, team update) is in place. */
-  settledFlag = false;
-  events;
-  stderr;
-  persistChain = Promise.resolve();
-  constructor(id, spec, deps) {
-    this.id = id;
-    this.spec = { ...spec, rootId: spec.rootId ?? id };
-    this.deps = deps;
-    const dir = join4(deps.config.jobsDir, id);
-    this.paths = {
-      dir,
-      events: join4(dir, "events.jsonl"),
-      stderr: join4(dir, "stderr.log"),
-      record: join4(dir, "job.json")
-    };
-  }
-  get rootId() {
-    return this.spec.rootId ?? this.id;
-  }
-  get isTerminal() {
-    return TERMINAL_STATES.has(this.state);
-  }
-  /**
-   * Finished for waiters: terminal, and any next autopilot round is linked.
-   * (A job turns terminal a moment before onFinished links the next round.)
-   */
-  get isSettled() {
-    return this.settledFlag;
-  }
-  get currentState() {
-    return this.state;
-  }
-  get hasPendingInput() {
-    return this.pending.size > 0;
-  }
-  /** Subscribe to any visible change (state, activity, progress, dialogs). */
-  onChange(listener) {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-  /** Resolves when the job finishes, a dialog needs an answer, the timeout passes, or `signal` aborts. */
-  waitForAttention(timeoutMs, signal) {
-    const check = () => this.settledFlag ? "done" : this.hasPendingInput ? "input" : void 0;
-    const now = check();
-    if (now) return Promise.resolve(now);
-    return new Promise((resolvePromise) => {
-      const finish = (value) => {
-        clearTimeout(timer);
-        off();
-        signal?.removeEventListener("abort", onAbort);
-        resolvePromise(value);
-      };
-      const timer = setTimeout(() => finish("timeout"), timeoutMs);
-      const off = this.onChange(() => {
-        const value = check();
-        if (value) finish(value);
-      });
-      const onAbort = () => finish("timeout");
-      signal?.addEventListener("abort", onAbort, { once: true });
-    });
-  }
-  /** Resolves true once terminal, false on timeout. */
-  async waitUntilDone(timeoutMs) {
-    if (this.settledFlag) return true;
-    return new Promise((resolvePromise) => {
-      const timer = setTimeout(() => {
-        off();
-        resolvePromise(false);
-      }, timeoutMs);
-      const off = this.onChange(() => {
-        if (!this.settledFlag) return;
-        clearTimeout(timer);
-        off();
-        resolvePromise(true);
-      });
-    });
-  }
-  snapshot() {
-    return {
-      id: this.id,
-      spec: this.spec,
-      state: this.state,
-      stopReason: this.stopRequest?.reason,
-      error: this.error,
-      createdAt: this.createdAt,
-      startedAt: this.startedAt,
-      endedAt: this.endedAt,
-      pid: this.isTerminal ? void 0 : this.proc?.pid,
-      owner: this.deps.owner,
-      model: this.model,
-      sessionId: this.sessionId,
-      sessionFile: this.sessionFile,
-      turns: this.turns,
-      toolCalls: this.toolCalls,
-      activity: this.activity,
-      recent: [...this.recent],
-      warnings: [...this.warnings],
-      filesWritten: [...this.filesWritten],
-      policyBlocks: this.policyBlocks,
-      pendingInput: [...this.pending.values()].map((entry) => entry.input),
-      usage: { ...this.usage },
-      report: this.report,
-      lastAssistantText: this.lastAssistantText,
-      stderrTail: this.stderrTail,
-      worktree: this.worktree ? { ...this.worktree } : void 0,
-      next: this.next,
-      chainEnd: this.chainEnd,
-      paths: this.paths
-    };
-  }
-  /** Record the next autopilot round, or why the chain ended. */
-  async setChain(next, chainEnd) {
-    this.next = next;
-    this.chainEnd = chainEnd;
-    await this.persist();
-  }
-  get owner() {
-    return this.deps.owner;
-  }
-  /** Write the initial record while the job waits in the queue. */
-  async init() {
-    await mkdir3(this.paths.dir, { recursive: true });
-    await this.persist();
-  }
-  async start() {
-    if (this.state !== "queued") return;
-    const { config: config2 } = this.deps;
-    this.state = "starting";
-    this.startedAt = Date.now();
-    this.activity = this.spec.isolation === "worktree" ? "preparing worktree" : "starting pi";
-    this.notify();
-    try {
-      await mkdir3(this.paths.dir, { recursive: true });
-      await mkdir3(config2.sessionsDir, { recursive: true });
-      this.events = createWriteStream(this.paths.events, { flags: "a" });
-      this.stderr = createWriteStream(this.paths.stderr, { flags: "a" });
-      this.timeoutTimer = setTimeout(() => {
-        void this.requestStop("timeout", `timed out after ${this.spec.timeoutS}s`);
-      }, this.spec.timeoutS * 1e3);
-      const { cwd, writeRoots, extraWritable } = await this.prepareWorkspace();
-      if (this.stopRequest || this.finishing) {
-        await this.finish();
-        await this.releaseWorktree();
-        return;
-      }
-      const writable = canWrite(this.spec.tools);
-      const context = {
-        canWrite: writable,
-        bash: this.spec.tools.includes("bash") ? writable ? "full" : "read-only" : "none",
-        worktree: this.worktree ? { branch: this.worktree.branch } : this.spec.team && writable ? { branch: `the team's member branch` } : void 0,
-        progressPath: this.spec.team ? void 0 : progressPath(config2, this.rootId)
-      };
-      const systemFile = join4(this.paths.dir, "system.md");
-      await writeFile2(systemFile, buildSystemAppend(this.spec, context));
-      const proc = new PiRpcProcess({
-        bin: config2.piBin,
-        args: this.buildArgs(systemFile),
-        cwd,
-        env: this.buildEnv(writeRoots, extraWritable, writable),
-        onRecord: (record2) => this.handleRecord(record2),
-        onStderr: (chunk) => this.stderr?.write(chunk),
-        onExit: (info) => this.handleExit(info)
-      });
-      this.proc = proc;
-      this.activity = "starting pi";
-      proc.start();
-      void this.persist();
-      this.startCheckpoints();
-      const state = await proc.request({ type: "get_state" }, config2.startupTimeoutMs);
-      this.applyState(state);
-      if (this.stopRequest || this.finishing) {
-        await this.finish();
-        return;
-      }
-      this.state = "running";
-      this.activity = "sending task";
-      this.notify();
-      void this.persist();
-      const accepted = await proc.request(
-        { type: "prompt", message: this.spec.task },
-        6e4
-      );
-      if (accepted?.disposition === "handled") {
-        this.warn("pi handled the task as a command without starting a run");
-        await this.finish();
-      }
-    } catch (error2) {
-      if (!this.finishing) {
-        this.fatalError = error2 instanceof Error ? error2.message : String(error2);
-        await this.finish();
-      }
-    }
-  }
-  /**
-   * Send a message from the lead. Normally pi reads it after its current turn;
-   * with `interrupt`, the current run (including a running command) is aborted
-   * and the message starts a new run in the same session right away.
-   */
-  async steer(message2, interrupt = false) {
-    if (this.state !== "running" || !this.proc || this.finishing || this.stopRequest) {
-      throw new Error(`job ${this.id} is ${this.state}; only running jobs can be steered`);
-    }
-    if (!interrupt) {
-      await this.proc.request({ type: "steer", message: leadSteer(message2) });
-      this.pushRecent({ kind: "notice", text: `lead: ${oneLine(message2, 160)}` });
-      return;
-    }
-    if (this.interrupting) throw new Error(`job ${this.id} is already being interrupted`);
-    this.interrupting = true;
-    this.pushRecent({ kind: "notice", text: `lead interrupted: ${oneLine(message2, 160)}` });
-    try {
-      this.cancelPending("the lead interrupted the job");
-      await this.proc.request({ type: "abort" }, 2e4);
-      if (this.finishing || this.stopRequest) throw new Error(`job ${this.id} ended while being interrupted`);
-      await this.proc.request({ type: "prompt", message: leadSteer(message2) }, 6e4);
-    } finally {
-      this.interrupting = false;
-    }
-  }
-  /** Answer a pending dialog. */
-  respond(requestId, answer) {
-    const entry = requestId ? this.pending.get(requestId) : this.pending.size === 1 ? [...this.pending.values()][0] : void 0;
-    if (!entry) {
-      if (this.pending.size === 0) throw new Error(`job ${this.id} has no pending question`);
-      throw new Error(
-        requestId ? `job ${this.id} has no pending question ${requestId}` : `job ${this.id} has ${this.pending.size} pending questions; pass request_id`
-      );
-    }
-    const { input } = entry;
-    let response;
-    if ("cancel" in answer) response = { cancelled: true };
-    else if ("confirmed" in answer) {
-      if (input.method !== "confirm") throw new Error(`${input.id} is a ${input.method} question; answer with value`);
-      response = { confirmed: answer.confirmed };
-    } else {
-      if (input.method === "confirm") throw new Error(`${input.id} is a yes/no question; answer with confirmed`);
-      if (input.method === "select" && input.options && !input.options.includes(answer.value)) {
-        throw new Error(`value must be one of: ${input.options.join(", ")}`);
-      }
-      response = { value: answer.value };
-    }
-    if (!this.proc?.write({ type: "extension_ui_response", id: input.id, ...response })) {
-      throw new Error(`job ${this.id} is no longer running`);
-    }
-    clearTimeout(entry.timer);
-    this.pending.delete(input.id);
-    const shown = "cancel" in answer ? "cancelled" : "confirmed" in answer ? answer.confirmed ? "yes" : "no" : answer.value;
-    this.pushRecent({ kind: "notice", text: `lead answered "${oneLine(input.title, 80)}": ${oneLine(shown, 80)}` });
-    void this.persist();
-    return input;
-  }
-  /**
-   * Stop the job early. Running pi gets an RPC abort so it can settle and the
-   * partial state is kept; a queued job ends without starting.
-   */
-  async requestStop(kind, reason) {
-    if (this.isTerminal || this.stopRequest) return this.finishing;
-    this.stopRequest = { kind, reason };
-    this.deps.log(`job ${this.id}: stop requested (${reason})`);
-    this.activity = "stopping";
-    this.cancelPending("the job is stopping");
-    this.notify();
-    if (this.state === "running" && this.proc && !this.proc.exited) {
-      try {
-        await this.proc.request({ type: "abort" }, 2e4);
-      } catch (error2) {
-        this.warn(`abort did not complete cleanly: ${error2 instanceof Error ? error2.message : String(error2)}`);
-      }
-    }
-    await this.finish();
-  }
-  /** Bridge shutdown: end the process without collecting anything. */
-  kill() {
-    if (this.isTerminal) return;
-    this.stopRequest ??= { kind: "user", reason: "pi-delegate shut down" };
-    this.proc?.kill();
-    if (!this.proc) void this.finish();
-  }
-  async prepareWorkspace() {
-    if (this.spec.team) {
-      const { writeRoots, extraWritable: extraWritable2 } = this.spec.team;
-      return { cwd: this.spec.cwd, writeRoots: [...writeRoots, tmpdir2()], extraWritable: extraWritable2 };
-    }
-    if (this.spec.isolation !== "worktree") {
-      const repo = canWrite(this.spec.tools) ? await repoRootOf(this.spec.cwd) : void 0;
-      const common2 = repo ? await gitPath(repo, "--git-common-dir") : void 0;
-      return { cwd: this.spec.cwd, writeRoots: [this.spec.cwd, tmpdir2()], extraWritable: common2 ? [common2] : [] };
-    }
-    const { worktrees } = this.deps;
-    let record2;
-    if (this.spec.parentId) {
-      record2 = await worktrees.load(this.rootId);
-      if (!record2) throw new Error(`the worktree of job ${this.rootId} was not found`);
-      if (record2.status !== "active") {
-        throw new Error(`the worktree of job ${this.rootId} was already ${record2.status}; start a new job instead`);
-      }
-    } else {
-      record2 = await worktrees.create(this.rootId, this.spec.cwd, this.spec.includeUncommitted);
-      for (const skipped of record2.snapshot.skipped) this.warn(`not copied into the worktree: ${skipped}`);
-      for (const failed of record2.deps.failed) {
-        this.warn(`could not clone ${failed} into the worktree (copy-on-write unsupported here); pi has to install it`);
-      }
-    }
-    record2.activeJob = this.id;
-    await worktrees.save(record2);
-    this.worktree = record2;
-    const gitDir = await gitPath(record2.path, "--git-dir");
-    const common = await gitPath(record2.path, "--git-common-dir");
-    const extraWritable = [
-      gitDir,
-      common && join4(common, "objects"),
-      common && join4(common, "refs", "heads", "pi-delegate"),
-      common && join4(common, "logs", "refs", "heads", "pi-delegate")
-    ].filter((path) => Boolean(path));
-    return { cwd: join4(record2.path, record2.subdir), writeRoots: [record2.path, tmpdir2()], extraWritable };
-  }
-  /** Clear this job's claim on the worktree when it stopped while the worktree was being prepared. */
-  async releaseWorktree() {
-    if (this.worktree?.activeJob !== this.id) return;
-    this.worktree.activeJob = void 0;
-    await this.deps.worktrees.save(this.worktree).catch(() => {
-    });
-    void this.persist();
-  }
-  buildArgs(systemFile) {
-    const { config: config2 } = this.deps;
-    const tools = [.../* @__PURE__ */ new Set([...this.spec.tools, REPORT_TOOL, ...this.spec.team ? TEAM_TOOLS : []])];
-    const label = this.spec.name ? `delegate ${this.id}: ${this.spec.name}` : `delegate ${this.id}`;
-    const args = ["--session-dir", config2.sessionsDir];
-    if (this.spec.resumeSession) args.push("--session", this.spec.resumeSession);
-    else if (this.spec.forkSession) args.push("--fork", this.spec.forkSession);
-    if (!this.spec.resumeSession) args.push("--name", label);
-    if (config2.piExtensions !== "all") args.push("--no-extensions");
-    args.push("-e", config2.extensionPath);
-    for (const extension of [...config2.piExtensionList, ...this.spec.extensions ?? []]) args.push("-e", extension);
-    args.push("--tools", tools.join(","), "--append-system-prompt", systemFile);
-    if (this.spec.model) args.push("--model", this.spec.model);
-    if (this.spec.thinking) args.push("--thinking", this.spec.thinking);
-    return args;
-  }
-  buildEnv(writeRoots, extraWritable, writable) {
-    const { config: config2 } = this.deps;
-    const env = scrubEnvironment(process.env, config2.scrubEnv);
-    env.PATH = [env.PATH, dirname3(process.execPath)].filter(Boolean).join(delimiter);
-    env.PI_DELEGATE = "1";
-    env.PI_DELEGATE_JOB_ID = this.id;
-    if (this.spec.team) {
-      env.PI_DELEGATE_TEAM_ID = this.spec.team.teamId;
-      env.PI_DELEGATE_MEMBER = this.spec.team.member;
-      env.PI_DELEGATE_MEMBER_TOKEN = this.spec.team.token;
-      env.PI_DELEGATE_SOCKET = this.spec.team.socket;
-    }
-    env.PI_DELEGATE_POLICY = JSON.stringify({
-      writeRoots,
-      bash: writable ? "full" : "read-only",
-      isolated: this.spec.isolation === "worktree" || this.spec.team !== void 0,
-      protectSecrets: config2.protectSecrets,
-      askTimeoutMs: config2.uiTimeoutMs,
-      sandbox: config2.sandbox,
-      extraWritable,
-      denyRead: [config2.tokenPath]
-    });
-    return env;
-  }
-  applyState(state) {
-    if (!state) return;
-    if (typeof state.sessionId === "string") this.sessionId = state.sessionId;
-    if (typeof state.sessionFile === "string") this.sessionFile = state.sessionFile;
-    const model = state.model;
-    if (model?.provider && model.id) this.model = `${model.provider}/${model.id}`;
-  }
-  handleRecord(record2) {
-    if (record2.type !== "message_update" && record2.type !== "tool_execution_update") {
-      this.events?.write(`${JSON.stringify({ _t: Date.now(), ...record2 })}
-`);
-    }
-    switch (record2.type) {
-      case "agent_start":
-        this.setActivity("thinking");
-        break;
-      case "message_update":
-        this.onMessageUpdate(record2.assistantMessageEvent);
-        break;
-      case "message_end":
-        this.onMessageEnd(record2.message);
-        break;
-      case "tool_execution_start":
-        this.onToolStart(record2);
-        break;
-      case "tool_execution_end":
-        this.onToolEnd(record2);
-        break;
-      case "turn_end":
-        this.turns += 1;
-        this.notify();
-        this.checkBudget();
-        break;
-      case "auto_retry_start":
-        this.setActivity(
-          `retrying (${num(record2.attempt)}/${num(record2.maxAttempts)}) after: ${oneLine(String(record2.errorMessage ?? ""), 160)}`
-        );
-        break;
-      case "auto_retry_end":
-        if (record2.success === false) this.warn(`retries exhausted: ${oneLine(String(record2.finalError ?? ""), 300)}`);
-        break;
-      case "compaction_start":
-        this.setActivity(`compacting context (${String(record2.reason ?? "")})`);
-        break;
-      case "compaction_end":
-        this.pushRecent({ kind: "notice", text: record2.result ? "context compacted" : "context compaction failed" });
-        break;
-      case "extension_error":
-        this.warn(`pi extension error in ${String(record2.event)}: ${oneLine(String(record2.error ?? ""), 300)}`);
-        break;
-      case "extension_ui_request":
-        this.onUiRequest(record2);
-        break;
-      case "agent_settled":
-        if (this.interrupting && record2.aborted === true) break;
-        void this.finish();
-        break;
-      default:
-        break;
-    }
-  }
-  onMessageUpdate(event) {
-    const type = typeof event?.type === "string" ? event.type : "";
-    if (type.startsWith("thinking")) this.setActivity("thinking");
-    else if (type.startsWith("text")) this.setActivity("writing");
-    else if (type === "toolcall_start") this.setActivity(`preparing ${String(event?.toolName ?? "tool")} call`);
-  }
-  onMessageEnd(message2) {
-    if (message2?.role !== "assistant") return;
-    const usage = message2.usage;
-    if (usage) {
-      const cost = usage.cost;
-      if (this.spec.maxCostUsd !== void 0 && !this.costUnknownWarned && num(usage.input) + num(usage.output) > 0 && num(cost?.total) === 0) {
-        this.costUnknownWarned = true;
-        this.warn(
-          "this model reports no cost (subscription, OAuth, or unpriced), so max_cost_usd cannot be enforced; use max_turns or timeout_s"
-        );
-      }
-      this.usage.input += num(usage.input);
-      this.usage.output += num(usage.output);
-      this.usage.cacheRead += num(usage.cacheRead);
-      this.usage.cacheWrite += num(usage.cacheWrite);
-      this.usage.costUsd += num(cost?.total);
-    }
-    if (typeof message2.provider === "string" && typeof message2.model === "string") {
-      this.model = `${message2.provider}/${message2.model}`;
-    }
-    const text2 = textOf(message2.content);
-    if (text2) this.lastAssistantText = text2;
-    const stopReason = String(message2.stopReason ?? "");
-    this.lastStop = {
-      reason: stopReason,
-      error: typeof message2.errorMessage === "string" ? message2.errorMessage : void 0
-    };
-    if (stopReason === "length") this.warn("a model response hit the output token limit");
-    this.checkBudget();
-  }
-  onToolStart(record2) {
-    const id = String(record2.toolCallId ?? "");
-    const name = String(record2.toolName ?? "tool");
-    const summary = summarizeArgs(record2.args);
-    this.runningTools.set(id, { name, summary, args: record2.args });
-    this.toolCalls += 1;
-    this.setActivity(summary ? `${name}: ${summary}` : name);
-  }
-  onToolEnd(record2) {
-    const id = String(record2.toolCallId ?? "");
-    const name = String(record2.toolName ?? "tool");
-    const running = this.runningTools.get(id);
-    this.runningTools.delete(id);
-    const ok = record2.isError !== true;
-    const durationMs = typeof record2.durationMs === "number" ? record2.durationMs : void 0;
-    const result = record2.result;
-    if (name === REPORT_TOOL && ok) {
-      this.report = asReport(result?.details) ?? asReport(running?.args) ?? this.report;
-    }
-    if (WRITE_TOOLS.has(name) && ok) {
-      const path = running?.args?.path;
-      const base = this.worktree ? join4(this.worktree.path, this.worktree.subdir) : this.spec.cwd;
-      if (typeof path === "string" && path) this.filesWritten.add(resolve2(base, path.replace(/^@/, "")));
-    }
-    const summary = running?.summary ?? "";
-    const label = summary ? `${name}: ${summary}` : name;
-    const message2 = ok ? "" : textOf(result?.content).trimStart();
-    if (message2.startsWith(POLICY_PREFIX)) {
-      this.policyBlocks += 1;
-      this.warn(`policy blocked ${label} \u2014 ${oneLine(message2.slice(POLICY_PREFIX.length), 240)}`);
-    } else {
-      this.pushRecent({ kind: "tool", text: label, ok, durationMs });
-    }
-    const next = [...this.runningTools.values()].at(-1);
-    this.setActivity(next ? `${next.name}: ${next.summary}` : "thinking");
-  }
-  onUiRequest(record2) {
-    const method = String(record2.method ?? "");
-    const title = String(record2.title ?? "");
-    if (DIALOG_METHODS.has(method)) {
-      const id = String(record2.id ?? "");
-      if (this.deps.config.uiMode === "cancel" || this.stopRequest) {
-        this.proc?.write({ type: "extension_ui_response", id, cancelled: true });
-        this.warn(`auto-cancelled a ${method} dialog from a pi extension${title ? `: ${oneLine(title, 160)}` : ""}`);
-        return;
-      }
-      const timeoutMs = typeof record2.timeout === "number" ? record2.timeout : this.deps.config.uiTimeoutMs;
-      const input = {
-        id,
-        method,
-        title,
-        message: typeof record2.message === "string" ? record2.message : void 0,
-        options: Array.isArray(record2.options) ? record2.options.map(String) : void 0,
-        placeholder: typeof record2.placeholder === "string" ? record2.placeholder : void 0,
-        at: Date.now(),
-        expiresAt: Date.now() + timeoutMs
-      };
-      const timer = setTimeout(() => {
-        if (!this.pending.has(id)) return;
-        this.pending.delete(id);
-        this.proc?.write({ type: "extension_ui_response", id, cancelled: true });
-        this.warn(`nobody answered "${oneLine(title, 120)}" within ${Math.round(timeoutMs / 1e3)}s; it was cancelled`);
-      }, timeoutMs);
-      timer.unref();
-      this.pending.set(id, { input, timer });
-      this.setActivity(`waiting for the lead: ${oneLine(title, 120)}`);
-      this.pushRecent({ kind: "notice", text: `pi asks (${method}): ${oneLine(title, 160)}` });
-      void this.persist();
-    } else if (method === "notify") {
-      const message2 = oneLine(String(record2.message ?? ""), 300);
-      if (!message2) return;
-      if (record2.notifyType === "warning" || record2.notifyType === "error") this.warn(`pi: ${message2}`);
-      else this.pushRecent({ kind: "notice", text: `pi: ${message2}` });
-    }
-  }
-  cancelPending(reason) {
-    for (const { input, timer } of this.pending.values()) {
-      clearTimeout(timer);
-      this.proc?.write({ type: "extension_ui_response", id: input.id, cancelled: true });
-      this.pushRecent({ kind: "notice", text: `cancelled "${oneLine(input.title, 80)}": ${reason}` });
-    }
-    this.pending.clear();
-  }
-  checkBudget() {
-    if (this.state !== "running" || this.stopRequest || this.finishing) return;
-    const { maxTurns, maxCostUsd } = this.spec;
-    let over;
-    if (maxTurns !== void 0 && this.turns >= maxTurns) over = `${this.turns}/${maxTurns} turns`;
-    else if (maxCostUsd !== void 0 && this.usage.costUsd >= maxCostUsd) {
-      over = `$${this.usage.costUsd.toFixed(2)} of $${maxCostUsd.toFixed(2)}`;
-    }
-    if (!over) return;
-    if (this.budgetSteeredAtTurn === void 0) {
-      this.budgetSteeredAtTurn = this.turns;
-      this.warn(`budget reached (${over}); asked pi to wrap up`);
-      this.proc?.request({ type: "steer", message: budgetSteer(over) }).catch((error2) => {
-        this.deps.log(`job ${this.id}: steer failed: ${String(error2)}`);
-      });
-    } else if (this.turns >= this.budgetSteeredAtTurn + BUDGET_GRACE_TURNS) {
-      void this.requestStop("budget", `budget exceeded (${over}) and pi did not wrap up`);
-    }
-  }
-  handleExit(info) {
-    if (this.finishing) return;
-    const tail = this.proc?.stderrTail(1500);
-    this.fatalError = info.spawnError ? `could not start pi (${this.deps.config.piBin}): ${info.spawnError}` : `pi exited unexpectedly (code=${info.code ?? "null"} signal=${info.signal ?? "null"})${tail ? `
-${tail}` : ""}`;
-    void this.finish();
-  }
-  /** Collect final stats, stop pi, commit worktree changes, decide the outcome, persist. Idempotent. */
-  finish() {
-    this.finishing ??= this.doFinish().catch((error2) => {
-      this.deps.log(`job ${this.id}: finish failed: ${String(error2)}`);
-    });
-    return this.finishing;
-  }
-  /** Periodically commit a worktree job's progress so a crash or reboot loses little. */
-  startCheckpoints() {
-    const minutes = this.deps.config.checkpointMinutes;
-    if (!this.worktree || minutes <= 0) return;
-    this.checkpointTimer = setInterval(() => {
-      const record2 = this.worktree;
-      if (!record2 || this.finishing || this.isTerminal) return;
-      this.deps.worktrees.checkpoint(record2, this.id).then((committed) => {
-        if (committed) this.pushRecent({ kind: "notice", text: "checkpoint committed" });
-      }).catch((error2) => this.deps.log(`job ${this.id}: checkpoint failed: ${String(error2)}`));
-    }, minutes * 6e4);
-    this.checkpointTimer.unref();
-  }
-  async doFinish() {
-    clearTimeout(this.timeoutTimer);
-    clearInterval(this.checkpointTimer);
-    const proc = this.proc;
-    if (proc && !proc.exited && this.state !== "starting") {
-      this.setActivity("collecting results");
-      try {
-        const stats = await proc.request({ type: "get_session_stats" }, 1e4);
-        const tokens = stats?.tokens;
-        if (tokens) {
-          this.usage = {
-            input: num(tokens.input),
-            output: num(tokens.output),
-            cacheRead: num(tokens.cacheRead),
-            cacheWrite: num(tokens.cacheWrite),
-            costUsd: num(stats.cost)
-          };
-        }
-        if (typeof stats?.sessionFile === "string") this.sessionFile = stats.sessionFile;
-      } catch {
-      }
-      if (!this.lastAssistantText) {
-        try {
-          const text2 = await proc.request({ type: "get_last_assistant_text" }, 5e3);
-          if (text2?.text) this.lastAssistantText = text2.text;
-        } catch {
-        }
-      }
-    }
-    this.cancelPending("the job finished");
-    if (proc) {
-      await proc.stop(this.deps.config.stopGraceMs);
-      this.stderrTail = proc.stderrTail() || void 0;
-    }
-    await this.commitWorktree();
-    this.state = this.decideOutcome();
-    this.endedAt = Date.now();
-    this.activity = void 0;
-    await this.persist();
-    await Promise.all([closeStream(this.events), closeStream(this.stderr)]);
-    this.deps.log(`job ${this.id}: ${this.state}${this.error ? ` (${oneLine(this.error, 200)})` : ""}`);
-    try {
-      await this.deps.onFinished(this);
-    } catch (error2) {
-      this.deps.log(`job ${this.id}: onFinished failed: ${String(error2)}`);
-    }
-    this.settledFlag = true;
-    this.notify();
-    this.deps.onSettled(this);
-  }
-  async commitWorktree() {
-    const record2 = this.worktree;
-    if (!record2) return;
-    this.setActivity("committing worktree changes");
-    try {
-      const title = oneLine(this.spec.name ?? this.spec.task.split("\n")[0] ?? "", 72);
-      this.worktree = await this.deps.worktrees.commitRun(record2, this.id, title);
-    } catch (error2) {
-      this.warn(`could not commit the worktree: ${error2 instanceof Error ? error2.message : String(error2)}`);
-    }
-    if (this.worktree) {
-      this.worktree.activeJob = void 0;
-      await this.deps.worktrees.save(this.worktree).catch(() => {
-      });
-    }
-  }
-  decideOutcome() {
-    if (this.stopRequest?.kind === "timeout") return "timed_out";
-    if (this.stopRequest) return "aborted";
-    if (this.fatalError) {
-      this.error = this.fatalError;
-      return "failed";
-    }
-    if (this.report) return "succeeded";
-    if (this.lastStop?.reason === "error") {
-      this.error = this.lastStop.error ?? "the model request failed";
-      return "failed";
-    }
-    if (this.lastStop?.reason === "aborted") return "aborted";
-    if (!this.lastAssistantText) {
-      this.error = "pi finished without a report or any assistant text";
-      return "failed";
-    }
-    this.warn(`pi finished without calling ${REPORT_TOOL}; the result is its last message`);
-    return "succeeded";
-  }
-  setActivity(activity) {
-    if (this.activity === activity) return;
-    this.activity = activity;
-    this.notify();
-  }
-  pushRecent(item) {
-    this.recent.push({ at: Date.now(), ...item });
-    if (this.recent.length > RECENT_LIMIT) this.recent.splice(0, this.recent.length - RECENT_LIMIT);
-    this.notify();
-  }
-  warn(message2) {
-    this.warnings.push(message2);
-    this.pushRecent({ kind: "warning", text: message2 });
-  }
-  notify() {
-    for (const listener of [...this.listeners]) {
-      try {
-        listener();
-      } catch (error2) {
-        this.deps.log(`job ${this.id}: listener failed: ${String(error2)}`);
-      }
-    }
-  }
-  persist() {
-    const data = `${JSON.stringify(this.snapshot(), null, 2)}
-`;
-    this.persistChain = this.persistChain.then(() => writeFile2(this.paths.record, data)).catch((error2) => this.deps.log(`job ${this.id}: persist failed: ${String(error2)}`));
-    return this.persistChain;
-  }
-};
-function closeStream(stream) {
-  if (!stream || stream.closed) return Promise.resolve();
-  return new Promise((resolvePromise) => stream.end(() => resolvePromise()));
-}
-async function gitPath(cwd, flag2) {
-  const result = await git(cwd, ["rev-parse", "--path-format=absolute", flag2], { allowFail: true }).catch(
-    () => void 0
-  );
-  return result?.code === 0 ? result.stdout.trim() : void 0;
-}
-
-// src/bridge/manager.ts
-var ID_PATTERN = /^pi-[a-z0-9]{6,}$/;
-var PROVIDER_FAILURE = /usage limit|rate.?limit|quota|insufficient|expired|unauthori[sz]ed|authenticat|forbidden|\b40[13]\b|\b429\b|overloaded|not available|no api key|credential|model not found|subscription|billing/i;
-var MODEL_COOLDOWN_MS = 30 * 60 * 1e3;
-function isProviderFailure(s) {
-  return s.state === "failed" && s.toolCalls === 0 && PROVIDER_FAILURE.test(s.error ?? "");
-}
-function processAlive(pid) {
-  if (!pid) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-var JobManager = class {
-  worktrees;
-  /** Called (before waiters wake) for jobs a team started; set by the TeamManager. */
-  teamHook;
-  config;
-  log;
-  jobs = /* @__PURE__ */ new Map();
-  queue = [];
-  running = /* @__PURE__ */ new Set();
-  finishListeners = /* @__PURE__ */ new Set();
-  countListeners = /* @__PURE__ */ new Set();
-  /** Models that recently failed as unavailable, with the time until they are tried again. */
-  cooldown = /* @__PURE__ */ new Map();
-  shuttingDown = false;
-  constructor(config2, log) {
-    this.config = config2;
-    this.log = log;
-    this.worktrees = new Worktrees(config2, log);
-  }
-  /** Notified after a job finished and its follow-up work (next round, team update) was started. */
-  onFinish(listener) {
-    this.finishListeners.add(listener);
-    return () => this.finishListeners.delete(listener);
-  }
-  /** Notified whenever the number of live (queued or running) jobs changes. */
-  onLiveCount(listener) {
-    this.countListeners.add(listener);
-    return () => this.countListeners.delete(listener);
-  }
-  get liveCount() {
-    return [...this.jobs.values()].filter((job) => !job.isTerminal).length;
-  }
-  async create(requested, owner) {
-    if (this.shuttingDown) throw new Error("pi-delegate is shutting down");
-    const spec = this.skipCoolingModels(requested);
-    const id = this.newId();
-    const job = new Job(id, spec, {
-      config: this.config,
-      worktrees: this.worktrees,
-      owner,
-      log: this.log,
-      onFinished: (finished) => this.onFinished(finished),
-      onSettled: (settled) => this.onSettled(settled)
-    });
-    this.jobs.set(id, job);
-    await job.init();
-    this.queue.push(job);
-    this.log(`job ${id}: created in ${spec.cwd}${spec.parentId ? ` (follow-up of ${spec.parentId})` : ""}`);
-    this.pump();
-    this.emitCount();
-    return job;
-  }
-  /** Continue a finished job's pi session with a new message, as a new job in the same conversation. */
-  async followUp(parentId, message2, options, owner) {
-    const parent = await this.find(await this.latestId(parentId));
-    if (!parent) throw new Error(`unknown job: ${parentId}`);
-    if (!TERMINAL_STATES.has(parent.state)) {
-      throw new Error(`job ${parentId} is still ${parent.state}; use pi_steer to redirect it or pi_wait for it first`);
-    }
-    if (!parent.sessionFile || !existsSync4(parent.sessionFile)) {
-      throw new Error(`job ${parentId} has no pi session to continue`);
-    }
-    const rootId = parent.spec.rootId ?? parent.id;
-    const busy = await this.activeInThread(rootId);
-    if (busy) throw new Error(`job ${busy} in the same conversation is still running; wait for it first`);
-    const spec = {
-      ...parent.spec,
-      task: message2,
-      name: parent.spec.name,
-      timeoutS: options.timeoutS ?? parent.spec.timeoutS,
-      maxTurns: options.maxTurns ?? parent.spec.maxTurns,
-      maxCostUsd: options.maxCostUsd ?? parent.spec.maxCostUsd,
-      parentId,
-      rootId,
-      resumeSession: parent.sessionFile,
-      forkSession: void 0,
-      // Keep using the model the parent actually ran with.
-      model: parent.spec.model ?? parent.model,
-      autopilot: options.autopilot,
-      team: void 0
-    };
-    if (parent.spec.team)
-      throw new Error(
-        `job ${parentId} belongs to team ${parent.spec.team.teamId}; message the member with pi_team_message`
-      );
-    const raced = [...this.jobs.values()].find((job) => job.rootId === rootId && !job.isTerminal);
-    if (raced) throw new Error(`job ${raced.id} in the same conversation is still running; wait for it first`);
-    return this.create(spec, owner);
-  }
-  get(id) {
-    return this.jobs.get(id);
-  }
-  /** The latest round of an autopilot chain starting at (or passing through) `id`. */
-  async latestId(id) {
-    let current = id;
-    for (let i = 0; i < 1e3; i++) {
-      const record2 = await this.find(current);
-      if (!record2?.next) return current;
-      current = record2.next;
-    }
-    return current;
-  }
-  /** Position in the queue (1-based), or undefined when not queued. */
-  queuePosition(job) {
-    const index = this.queue.indexOf(job);
-    return index === -1 ? void 0 : index + 1;
-  }
-  /** A live job's snapshot, or the record a previous bridge process left on disk. */
-  async find(id) {
-    const live = this.jobs.get(id);
-    if (live) return live.snapshot();
-    if (!ID_PATTERN.test(id)) return void 0;
-    return readRecord(join5(this.config.jobsDir, id, "job.json"));
-  }
-  /** Live jobs plus, optionally, recent records from disk. Newest first. */
-  async list(includeDisk, limit) {
-    const byId = /* @__PURE__ */ new Map();
-    for (const job of this.jobs.values()) byId.set(job.id, job.snapshot());
-    if (includeDisk && existsSync4(this.config.jobsDir)) {
-      const ids = (await readdir(this.config.jobsDir)).filter((id) => ID_PATTERN.test(id) && !byId.has(id));
-      const records = await Promise.all(ids.map((id) => readRecord(join5(this.config.jobsDir, id, "job.json"))));
-      for (const record2 of records) {
-        if (!record2) continue;
-        if (!TERMINAL_STATES.has(record2.state) && !processAlive(record2.owner?.hostPid)) {
-          record2.warnings = [...record2.warnings, "this job's bridge process ended before the job finished"];
-        }
-        byId.set(record2.id, record2);
-      }
-    }
-    return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
-  }
-  async steer(id, message2, interrupt = false) {
-    const job = this.jobs.get(id);
-    if (!job) throw new Error(await this.notHereMessage(id));
-    await job.steer(message2, interrupt);
-    return job.snapshot();
-  }
-  respond(id, requestId, answer) {
-    const job = this.jobs.get(id);
-    if (!job) throw new Error(`job ${id} is not running in this session`);
-    return { job, input: job.respond(requestId, answer) };
-  }
-  /** Abort a job (queued or running). */
-  async abort(id, reason) {
-    const job = this.jobs.get(id);
-    if (!job) return void 0;
-    const index = this.queue.indexOf(job);
-    if (index !== -1) this.queue.splice(index, 1);
-    await job.requestStop("user", reason);
-    return job.snapshot();
-  }
-  /** Apply, discard, or keep (as a branch) the worktree of a job's conversation. */
-  async merge(id, action) {
-    const record2 = await this.find(id);
-    if (!record2) throw new Error(`unknown job: ${id}`);
-    const rootId = record2.spec.rootId ?? record2.id;
-    if (record2.spec.isolation !== "worktree")
-      throw new Error(`job ${id} did not run in a worktree; its changes are already in ${record2.spec.cwd}`);
-    const busy = await this.activeInThread(rootId);
-    if (busy) throw new Error(`job ${busy} is still running in this worktree; wait for it or abort it first`);
-    const worktree = await this.worktrees.load(rootId);
-    if (!worktree) throw new Error(`the worktree of job ${rootId} was not found`);
-    if (worktree.status !== "active") throw new Error(`the worktree of job ${rootId} was already ${worktree.status}`);
-    if (!worktree.head) await this.worktrees.commitRun(worktree, record2.id, "uncommitted changes");
-    if (action === "discard") {
-      await this.worktrees.remove(worktree, false, "discarded");
-      return { record: record2, action, message: `Discarded the worktree and branch ${worktree.branch}.` };
-    }
-    if (action === "keep_branch") {
-      await this.worktrees.remove(worktree, true, "kept");
-      return {
-        record: record2,
-        action,
-        message: `Removed the worktree and kept branch ${worktree.branch}. Merge it with git (base ${worktree.base.slice(0, 10)}), or delete it with: git branch -D ${worktree.branch}`
-      };
-    }
-    const apply = await this.worktrees.apply(worktree);
-    return { record: record2, action, apply, message: apply.message };
-  }
-  /** Ids of jobs this bridge is running or queueing. */
-  liveJobIds() {
-    return new Set([...this.jobs.values()].filter((job) => !job.isTerminal).map((job) => job.id));
-  }
-  /** Stop every job quickly; used when the MCP client disconnects. */
-  async shutdown(timeoutMs = 4e3) {
-    this.shuttingDown = true;
-    this.queue.length = 0;
-    const live = [...this.jobs.values()].filter((job) => !job.isTerminal);
-    for (const job of live) job.kill();
-    await Promise.race([
-      Promise.all(live.map((job) => job.waitUntilDone(timeoutMs))),
-      new Promise((resolve4) => setTimeout(resolve4, timeoutMs))
-    ]);
-  }
-  /** Id of a running (or queued) job in the conversation, here or in another bridge process. */
-  async activeInThread(rootId) {
-    for (const job of this.jobs.values()) {
-      if (job.rootId === rootId && !job.isTerminal) return job.id;
-    }
-    const worktree = await this.worktrees.load(rootId);
-    if (worktree?.activeJob && !this.jobs.has(worktree.activeJob)) {
-      const other = await this.find(worktree.activeJob);
-      if (other && !TERMINAL_STATES.has(other.state) && processAlive(other.owner?.hostPid)) return other.id;
-    }
-    return void 0;
-  }
-  async notHereMessage(id) {
-    const record2 = await this.find(id);
-    if (!record2) return `unknown job: ${id}`;
-    if (TERMINAL_STATES.has(record2.state))
-      return `job ${id} already finished (${record2.state}); use pi_follow_up to continue it`;
-    return `job ${id} is not running in this session`;
-  }
-  /**
-   * Mark jobs whose host process died (crash, reboot, daemon stop) as aborted,
-   * commit what their worktrees hold, and release the worktrees, so they can
-   * be continued with pi_follow_up.
-   */
-  async recoverInterrupted() {
-    if (!existsSync4(this.config.jobsDir)) return [];
-    const recovered = [];
-    for (const id of await readdir(this.config.jobsDir)) {
-      if (!ID_PATTERN.test(id) || this.jobs.has(id)) continue;
-      const path = join5(this.config.jobsDir, id, "job.json");
-      const record2 = await readRecord(path);
-      if (!record2 || TERMINAL_STATES.has(record2.state) || processAlive(record2.owner?.hostPid)) continue;
-      record2.state = "aborted";
-      record2.stopReason = "interrupted: pi-delegate stopped while the job ran (crash, reboot, or daemon exit); continue it with pi_follow_up";
-      record2.endedAt = Date.now();
-      record2.pendingInput = [];
-      record2.activity = void 0;
-      const rootId = record2.spec.rootId ?? record2.id;
-      const worktree = record2.spec.isolation === "worktree" ? await this.worktrees.load(rootId) : void 0;
-      if (worktree?.status === "active" && worktree.activeJob === id) {
-        try {
-          record2.worktree = await this.worktrees.commitRun(worktree, id, "work saved after an interruption");
-        } catch (error2) {
-          record2.warnings = [
-            ...record2.warnings,
-            `could not commit the worktree after the interruption: ${String(error2)}`
-          ];
-        }
-        worktree.activeJob = void 0;
-        await this.worktrees.save(worktree);
-      }
-      await writeFile3(path, `${JSON.stringify(record2, null, 2)}
-`);
-      recovered.push(id);
-      this.log(`job ${id}: marked interrupted`);
-    }
-    return recovered;
-  }
-  /** Whether `model` recently failed as unavailable. */
-  isCooling(model) {
-    return model !== void 0 && (this.cooldown.get(model) ?? 0) > Date.now();
-  }
-  /** Remember that a model is unavailable for a while. */
-  coolDown(model) {
-    if (model) this.cooldown.set(model, Date.now() + MODEL_COOLDOWN_MS);
-  }
-  /** Start on the first model of the list that is not cooling down. */
-  skipCoolingModels(spec) {
-    if (!spec.fallbackModels?.length || !this.isCooling(spec.model)) return spec;
-    const chain = [spec.model, ...spec.fallbackModels].filter((model) => Boolean(model));
-    const index = chain.findIndex((model) => !this.isCooling(model));
-    if (index <= 0) return spec;
-    this.log(`skipping cooling model(s) ${chain.slice(0, index).join(", ")}; using ${chain[index]}`);
-    return { ...spec, model: chain[index], fallbackModels: chain.slice(index + 1) };
-  }
-  async onFinished(job) {
-    const snapshot = job.snapshot();
-    if (!snapshot.spec.team) {
-      await appendProgress(this.config, snapshot).catch((error2) => {
-        this.log(`job ${job.id}: progress log failed: ${String(error2)}`);
-      });
-    }
-    if (isProviderFailure(snapshot)) {
-      this.coolDown(snapshot.spec.model ?? snapshot.model);
-      if (!snapshot.spec.team && snapshot.spec.fallbackModels?.length) {
-        await this.retryWithFallback(job);
-        return;
-      }
-    }
-    if (snapshot.spec.autopilot) await this.continueChain(job);
-    if (snapshot.spec.team && this.teamHook) await this.teamHook(job);
-  }
-  /** Run the same job again on the next fallback model (same worktree, same autopilot round). */
-  async retryWithFallback(job) {
-    const s = job.snapshot();
-    const [model, ...rest] = s.spec.fallbackModels ?? [];
-    const error2 = (s.error ?? "").split("\n")[0]?.slice(0, 200) ?? "";
-    try {
-      const next = await this.create(
-        {
-          ...s.spec,
-          model,
-          fallbackModels: rest,
-          parentId: s.id,
-          rootId: s.spec.rootId ?? s.id,
-          retryOf: { jobId: s.id, model: s.spec.model ?? s.model, error: error2 }
-        },
-        job.owner
-      );
-      await job.setChain(next.id, void 0);
-      this.log(
-        `job ${job.id}: ${s.spec.model ?? "model"} unavailable (${error2}); retrying as ${next.id} with ${model}`
-      );
-    } catch (failure3) {
-      await job.setChain(void 0, `could not retry with ${model}: ${String(failure3)}`);
-    }
-  }
-  /** Start the next autopilot round, or record why the chain ends. */
-  async continueChain(job) {
-    const snapshot = job.snapshot();
-    const previous = snapshot.spec.parentId ? await this.find(snapshot.spec.parentId) : void 0;
-    const decision = await decideNextRound(this.config, snapshot, previous?.spec.autopilot ? previous : void 0);
-    if (!decision) return;
-    if ("end" in decision || this.shuttingDown) {
-      const reason = "end" in decision ? decision.end : "pi-delegate is shutting down";
-      await job.setChain(void 0, reason);
-      this.log(`job ${job.id}: autopilot chain ended (${reason})`);
-      return;
-    }
-    try {
-      const next = await this.create(decision.next, job.owner);
-      await job.setChain(next.id, void 0);
-      this.log(`job ${job.id}: autopilot round ${decision.next.autopilot?.round} is ${next.id}`);
-    } catch (error2) {
-      await job.setChain(void 0, `could not start the next round: ${String(error2)}`);
-    }
-  }
-  emitCount() {
-    const live = this.liveCount;
-    for (const listener of this.countListeners) listener(live);
-  }
-  pump() {
-    while (!this.shuttingDown && this.running.size < this.config.maxConcurrent && this.queue.length > 0) {
-      const job = this.queue.shift();
-      if (!job || job.isTerminal) continue;
-      this.running.add(job);
-      void job.start();
-    }
-  }
-  onSettled(job) {
-    const index = this.queue.indexOf(job);
-    if (index !== -1) this.queue.splice(index, 1);
-    this.running.delete(job);
-    this.pump();
-    for (const listener of this.finishListeners) listener(job);
-    this.emitCount();
-  }
-  newId() {
-    for (; ; ) {
-      const id = `pi-${randomBytes(4).readUInt32BE(0).toString(36).padStart(6, "0").slice(-6)}`;
-      if (!this.jobs.has(id) && !existsSync4(join5(this.config.jobsDir, id))) return id;
-    }
-  }
-};
-async function readRecord(path) {
-  try {
-    return JSON.parse(await readFile3(path, "utf8"));
-  } catch {
-    return void 0;
-  }
-}
-
 // src/bridge/cleanup.ts
-import { existsSync as existsSync5 } from "node:fs";
-import { readdir as readdir2, readFile as readFile4, rm as rm2, stat as stat2 } from "node:fs/promises";
-import { join as join6 } from "node:path";
 async function readJson(path) {
   try {
-    return JSON.parse(await readFile4(path, "utf8"));
+    return JSON.parse(await readFile2(path, "utf8"));
   } catch {
     return void 0;
   }
 }
 async function sizeOf(path) {
   try {
-    const info = await stat2(path);
+    const info = await stat(path);
     if (!info.isDirectory()) return info.size;
     let total = 0;
-    for (const entry of await readdir2(path)) total += await sizeOf(join6(path, entry));
+    for (const entry of await readdir(path)) total += await sizeOf(join4(path, entry));
     return total;
   } catch {
     return 0;
   }
 }
 async function listJson(dir) {
-  return existsSync5(dir) ? (await readdir2(dir)).filter((name) => name.endsWith(".json")) : [];
+  return existsSync3(dir) ? (await readdir(dir)).filter((name) => name.endsWith(".json")) : [];
 }
 async function cleanup(config2, options) {
   const cutoff = Date.now() - options.olderThanDays * 24 * 3600 * 1e3;
@@ -25753,11 +24060,11 @@ async function cleanup(config2, options) {
   };
   const remove = async (path) => {
     report.bytes += await sizeOf(path);
-    if (!options.dryRun) await rm2(path, { recursive: true, force: true });
+    if (!options.dryRun) await rm(path, { recursive: true, force: true });
   };
   const activeRoots = /* @__PURE__ */ new Set();
   for (const file of await listJson(config2.worktreesDir)) {
-    const record2 = await readJson(join6(config2.worktreesDir, file));
+    const record2 = await readJson(join4(config2.worktreesDir, file));
     if (!record2) continue;
     const old = record2.updatedAt < cutoff;
     if (record2.status === "active") {
@@ -25774,21 +24081,21 @@ async function cleanup(config2, options) {
         report.kept.push(`branch ${record2.branch} in ${record2.repoRoot} (kept; pass delete_kept_branches to remove)`);
         continue;
       }
-      if (!options.dryRun && existsSync5(record2.repoRoot)) {
+      if (!options.dryRun && existsSync3(record2.repoRoot)) {
         await git(record2.repoRoot, ["branch", "-D", record2.branch], { allowFail: true });
       }
       report.branches.push(record2.branch);
     }
-    await remove(join6(config2.worktreesDir, file));
+    await remove(join4(config2.worktreesDir, file));
     report.worktreeRecords.push(record2.rootId);
   }
   const keptTeams = /* @__PURE__ */ new Set();
-  if (existsSync5(config2.teamsDir)) {
-    for (const id of await readdir2(config2.teamsDir)) {
-      const team = await readJson(join6(config2.teamsDir, id, "team.json"));
+  if (existsSync3(config2.teamsDir)) {
+    for (const id of await readdir(config2.teamsDir)) {
+      const team = await readJson(join4(config2.teamsDir, id, "team.json"));
       if (!team) continue;
       if (team.merged && team.updatedAt < cutoff) {
-        await remove(join6(config2.teamsDir, id));
+        await remove(join4(config2.teamsDir, id));
         report.teams.push(id);
       } else {
         keptTeams.add(id);
@@ -25798,13 +24105,13 @@ async function cleanup(config2, options) {
       }
     }
   }
-  const jobIds = existsSync5(config2.jobsDir) ? (await readdir2(config2.jobsDir)).filter((id) => /^pi-[a-z0-9]{6,}$/.test(id)) : [];
+  const jobIds = existsSync3(config2.jobsDir) ? (await readdir(config2.jobsDir)).filter((id) => /^pi-[a-z0-9]{6,}$/.test(id)) : [];
   const keptSessions = /* @__PURE__ */ new Set();
   const doomedSessions = /* @__PURE__ */ new Set();
   const keptRoots = /* @__PURE__ */ new Set();
   const removedRoots = /* @__PURE__ */ new Set();
   for (const id of jobIds) {
-    const record2 = await readJson(join6(config2.jobsDir, id, "job.json"));
+    const record2 = await readJson(join4(config2.jobsDir, id, "job.json"));
     const finishedAt = record2?.endedAt ?? record2?.createdAt ?? 0;
     const removable = record2 !== void 0 && !options.liveJobs.has(id) && TERMINAL_STATES.has(record2.state) && finishedAt < cutoff && !activeRoots.has(record2.spec.rootId ?? id) && !(record2.spec.team && keptTeams.has(record2.spec.team.teamId));
     const session = record2?.sessionFile;
@@ -25816,24 +24123,24 @@ async function cleanup(config2, options) {
     }
     removedRoots.add(rootId);
     if (session?.startsWith(config2.sessionsDir)) doomedSessions.add(session);
-    await remove(join6(config2.jobsDir, id));
+    await remove(join4(config2.jobsDir, id));
     report.jobs.push(id);
   }
   for (const session of doomedSessions) {
-    if (keptSessions.has(session) || !existsSync5(session)) continue;
+    if (keptSessions.has(session) || !existsSync3(session)) continue;
     await remove(session);
     report.sessions += 1;
   }
   for (const rootId of removedRoots) {
-    const dir = join6(config2.threadsDir, rootId);
-    if (keptRoots.has(rootId) || !existsSync5(dir)) continue;
+    const dir = join4(config2.threadsDir, rootId);
+    if (keptRoots.has(rootId) || !existsSync3(dir)) continue;
     await remove(dir);
     report.progressLogs += 1;
   }
-  const hookDir = join6(config2.home, "hook-state");
+  const hookDir = join4(config2.home, "hook-state");
   for (const file of await listJson(hookDir)) {
-    const path = join6(hookDir, file);
-    if ((await stat2(path)).mtimeMs < cutoff) {
+    const path = join4(hookDir, file);
+    if ((await stat(path)).mtimeMs < cutoff) {
       await remove(path);
       report.hookState += 1;
     }
@@ -25844,7 +24151,7 @@ async function cleanup(config2, options) {
 // src/bridge/format.ts
 import { realpathSync as realpathSync2 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { isAbsolute, relative as relative2 } from "node:path";
+import { isAbsolute, relative } from "node:path";
 var HOME = homedir2();
 var MAX_LISTED_FILES = 60;
 function tildify(path) {
@@ -25860,7 +24167,7 @@ function displayPath(file, roots) {
     }
   }
   for (const root of candidates) {
-    const rel = relative2(root, file);
+    const rel = relative(root, file);
     if (rel && !rel.startsWith("..") && !isAbsolute(rel)) return rel;
   }
   return tildify(file);
@@ -26263,6 +24570,1813 @@ function formatTeamList(teams) {
   ${firstLine(team.goal, 120)}`).join("\n");
 }
 
+// src/bridge/manager.ts
+import { randomBytes } from "node:crypto";
+import { existsSync as existsSync5 } from "node:fs";
+import { readdir as readdir2, readFile as readFile4, writeFile as writeFile3 } from "node:fs/promises";
+import { join as join7 } from "node:path";
+
+// src/bridge/job.ts
+import { createWriteStream } from "node:fs";
+import { mkdir as mkdir3, writeFile as writeFile2 } from "node:fs/promises";
+import { tmpdir as tmpdir2 } from "node:os";
+import { delimiter, dirname as dirname3, join as join6, resolve as resolve2 } from "node:path";
+
+// src/bridge/prompt.ts
+function buildSystemAppend(spec, context) {
+  const lines = [
+    "# Delegated task mode",
+    "",
+    'You are running as a delegated sub-agent. Another AI agent (the "lead") gave you a task and will read your final report. No human is watching this session. You cannot ask questions while you work; the lead may send you short steering messages.',
+    "",
+    '- Work autonomously until the task is complete. When information is missing, make a reasonable assumption and state it in the report. If you cannot proceed at all, stop and report status "blocked" with open_questions.',
+    "- Stay inside the scope of the task. Do not make unrelated changes, and do not commit, push, or publish anything unless the task says so.",
+    "- Verify instead of guessing: read the code, run the checks you have tools for. Cite file paths with line numbers (path:line).",
+    `- Finish by calling ${REPORT_TOOL} exactly once, as your final action. The lead reads ${REPORT_TOOL}, not your chat text, so put everything the lead needs into it: a concise summary, findings, changed files, commands you ran, test results, open questions, and next steps.`,
+    `- If you run short of time or budget, stop and call ${REPORT_TOOL} with status "partial" and what remains.`,
+    "- Some tool calls are blocked or need the lead's approval by policy. If a call is blocked, do not try to work around it; find another way or explain in the report."
+  ];
+  if (!context.canWrite) {
+    lines.push(
+      context.bash === "none" ? "- Your tools are read-only. Do not try to modify files; describe proposed changes in the report instead." : "- This job is read-only: bash is limited to commands that do not change files. Describe proposed changes in the report instead."
+    );
+  }
+  if (context.worktree) {
+    lines.push(
+      `- You work in an isolated git worktree on branch ${context.worktree.branch}. Your changes are committed for you when you finish and the lead reviews and merges them. Do not commit, switch branches, or rewrite history yourself.`
+    );
+  }
+  if (spec.parentId && !spec.autopilot && !spec.team && !spec.retryOf) {
+    lines.push(
+      `- This is a follow-up in an existing session. The new message is the lead's next instruction; call ${REPORT_TOOL} again when you finish it.`
+    );
+  }
+  if (spec.autopilot) {
+    lines.push(
+      `- Autopilot: this task may take many rounds (at most ${spec.autopilot.maxRounds}). Work in solid increments. End each round by calling ${REPORT_TOOL}: "partial" with precise next_steps while work remains, "done" only when the whole task is complete, "blocked" if you cannot continue without the lead. The next round starts automatically.`
+    );
+  }
+  if (context.progressPath) {
+    lines.push(
+      `- The progress log of this task is at ${context.progressPath}; it is written from your reports. Read it when you need the history.`
+    );
+  }
+  if (spec.team) {
+    lines.push(
+      "",
+      "# Team mode",
+      "",
+      `You are "${spec.team.member}", a member of a team of agents working on a shared goal. The lead agent coordinates; teammates work in parallel in their own worktrees, and finished tasks are merged into the team branch.`,
+      '- Each round you get one task from the shared task board. Do that task, then call report_result: "done" when it is complete, "partial" with next_steps if more work on it remains, "blocked" if you need something you cannot get.',
+      "- team_board shows the goal, the tasks, who works on what, and recent messages. Use team_add_task for follow-up work you discover (do not expand your own task), team_note to leave information on a task, and team_send to message the lead or a teammate.",
+      "- Keep messages short and actionable. Do not wait for replies; continue with what you can do."
+    );
+  }
+  if (spec.systemPrompt?.trim()) {
+    lines.push("", "# Role and instructions from the lead", "", spec.systemPrompt.trim());
+  }
+  return `${lines.join("\n")}
+`;
+}
+function budgetSteer(reason) {
+  return `Budget reached (${reason}). Stop working now and call ${REPORT_TOOL} with status "partial": summarize what you found or did, and list what remains in next_steps.`;
+}
+function leadSteer(message2) {
+  return `Message from the lead agent: ${message2}`;
+}
+
+// src/bridge/rpc.ts
+import { spawn as spawn2 } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
+var STDERR_KEEP = 64 * 1024;
+function readJsonl(stream, onLine) {
+  const decoder = new StringDecoder("utf8");
+  let buffer = "";
+  const emit = (line) => {
+    const trimmed = line.endsWith("\r") ? line.slice(0, -1) : line;
+    if (trimmed.length > 0) onLine(trimmed);
+  };
+  stream.on("data", (chunk) => {
+    const text2 = typeof chunk === "string" ? chunk : decoder.write(chunk);
+    let start = 0;
+    for (let nl = text2.indexOf("\n"); nl !== -1; nl = text2.indexOf("\n", start)) {
+      emit(buffer + text2.slice(start, nl));
+      buffer = "";
+      start = nl + 1;
+    }
+    buffer += text2.slice(start);
+  });
+  stream.on("end", () => {
+    emit(buffer + decoder.end());
+    buffer = "";
+  });
+}
+var RpcError = class extends Error {
+  command;
+  constructor(command, message2) {
+    super(message2);
+    this.name = "RpcError";
+    this.command = command;
+  }
+};
+var PiRpcProcess = class {
+  child;
+  pending = /* @__PURE__ */ new Map();
+  nextId = 0;
+  stderrBuf = "";
+  exitInfo;
+  exitWaiters = [];
+  options;
+  constructor(options) {
+    this.options = options;
+  }
+  get pid() {
+    return this.child?.pid;
+  }
+  get exited() {
+    return this.exitInfo;
+  }
+  start() {
+    if (this.child) throw new Error("pi process already started");
+    const child = spawn2(this.options.bin, ["--mode", "rpc", ...this.options.args], {
+      cwd: this.options.cwd,
+      env: this.options.env,
+      stdio: ["pipe", "pipe", "pipe"],
+      // Own process group, so a forced stop also reaches commands pi started.
+      detached: process.platform !== "win32"
+    });
+    this.child = child;
+    readJsonl(child.stdout, (line) => this.handleLine(line));
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk) => {
+      this.stderrBuf = (this.stderrBuf + chunk).slice(-STDERR_KEEP);
+      this.options.onStderr?.(chunk);
+    });
+    child.stdin.on("error", () => {
+    });
+    child.once("error", (error2) => this.markExited({ code: null, signal: null, spawnError: error2.message }));
+    child.once("close", (code, signal) => this.markExited({ code, signal }));
+    child.once("exit", (code, signal) => {
+      setTimeout(() => this.markExited({ code, signal }), 1e3).unref();
+    });
+  }
+  /** Last part of pi's stderr, for diagnostics. */
+  stderrTail(maxChars = 4e3) {
+    return this.stderrBuf.slice(-maxChars).trim();
+  }
+  /** Send a command and resolve with its `data`; rejects on `success: false`, exit, or timeout. */
+  request(command, timeoutMs = 3e4) {
+    if (this.exitInfo) return Promise.reject(this.exitError());
+    const id = `bridge-${++this.nextId}`;
+    return new Promise((resolve4, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new RpcError(command.type, `pi did not answer ${command.type} within ${Math.round(timeoutMs / 1e3)}s`));
+      }, timeoutMs);
+      this.pending.set(id, { resolve: resolve4, reject, timer });
+      if (!this.write({ ...command, id })) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(this.exitError());
+      }
+    });
+  }
+  /** Write a record that has no response, such as `extension_ui_response`. */
+  write(record2) {
+    const stdin = this.child?.stdin;
+    if (!stdin || stdin.destroyed || !stdin.writable || this.exitInfo) return false;
+    stdin.write(`${JSON.stringify(record2)}
+`);
+    return true;
+  }
+  waitForExit(timeoutMs) {
+    if (this.exitInfo) return Promise.resolve(this.exitInfo);
+    return new Promise((resolve4) => {
+      const timer = setTimeout(() => resolve4(void 0), timeoutMs);
+      this.exitWaiters.push((info) => {
+        clearTimeout(timer);
+        resolve4(info);
+      });
+    });
+  }
+  /**
+   * Orderly shutdown: close stdin (pi disposes the runtime and waits for
+   * pending work), then SIGTERM, then SIGKILL to the process group.
+   */
+  async stop(graceMs) {
+    const child = this.child;
+    if (!child || this.exitInfo) return this.exitInfo;
+    child.stdin.end();
+    if (await this.waitForExit(graceMs)) return this.exitInfo;
+    this.signal("SIGTERM");
+    if (await this.waitForExit(Math.min(graceMs, 3e3))) return this.exitInfo;
+    this.signal("SIGKILL");
+    return this.waitForExit(2e3);
+  }
+  /** Immediate termination, for bridge shutdown. */
+  kill() {
+    if (!this.child || this.exitInfo) return;
+    this.child.stdin.end();
+    this.signal("SIGTERM");
+  }
+  signal(signal) {
+    const pid = this.child?.pid;
+    if (pid === void 0) return;
+    try {
+      if (process.platform !== "win32") process.kill(-pid, signal);
+      else this.child?.kill(signal);
+    } catch {
+      try {
+        this.child?.kill(signal);
+      } catch {
+      }
+    }
+  }
+  handleLine(line) {
+    let record2;
+    try {
+      record2 = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (record2.type === "response" && typeof record2.id === "string") {
+      const pending = this.pending.get(record2.id);
+      if (pending) {
+        this.pending.delete(record2.id);
+        clearTimeout(pending.timer);
+        if (record2.success === false) {
+          pending.reject(new RpcError(String(record2.command ?? "?"), String(record2.error ?? "command failed")));
+        } else {
+          pending.resolve(record2.data);
+        }
+        return;
+      }
+    }
+    this.options.onRecord(record2);
+  }
+  exitError() {
+    const info = this.exitInfo;
+    if (info?.spawnError) return new Error(`could not start pi: ${info.spawnError}`);
+    const how = info ? `code=${info.code ?? "null"} signal=${info.signal ?? "null"}` : "not running";
+    const tail = this.stderrTail(1500);
+    return new Error(`pi exited (${how})${tail ? `
+${tail}` : ""}`);
+  }
+  markExited(info) {
+    if (this.exitInfo) return;
+    this.exitInfo = info;
+    const error2 = this.exitError();
+    for (const pending of this.pending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(error2);
+    }
+    this.pending.clear();
+    for (const waiter of this.exitWaiters.splice(0)) waiter(info);
+    this.options.onExit?.(info);
+  }
+};
+
+// src/bridge/worktree.ts
+import { execFile } from "node:child_process";
+import { createHash as createHash3 } from "node:crypto";
+import { existsSync as existsSync4, lstatSync, realpathSync as realpathSync3 } from "node:fs";
+import { cp, mkdir as mkdir2, readFile as readFile3, rm as rm2, rmdir, stat as stat2, symlink, writeFile } from "node:fs/promises";
+import { basename, dirname as dirname2, join as join5, relative as relative2 } from "node:path";
+import { promisify } from "node:util";
+var execFileAsync = promisify(execFile);
+var MAX_UNTRACKED_FILE = 5 * 1024 * 1024;
+var MAX_UNTRACKED_TOTAL = 100 * 1024 * 1024;
+var LOCK_STALE_MS = 5 * 60 * 1e3;
+var LOCK_WAIT_MS = 120 * 1e3;
+function real(path) {
+  try {
+    return realpathSync3(path);
+  } catch {
+    return path;
+  }
+}
+async function repoRootOf(cwd) {
+  const result = await git(cwd, ["rev-parse", "--show-toplevel"], { allowFail: true }).catch(() => void 0);
+  return result && result.code === 0 ? result.stdout.trim() : void 0;
+}
+async function summarize(cwd, base, head) {
+  const nameStatus = await gitText(cwd, ["diff", "--name-status", "-M", base, head]);
+  const files = nameStatus.split("\n").filter(Boolean).map((line) => {
+    const parts = line.split("	");
+    const status = (parts[0] ?? "M").charAt(0);
+    return { status, path: parts.at(-1) ?? "" };
+  });
+  let insertions = 0;
+  let deletions = 0;
+  for (const line of (await gitText(cwd, ["diff", "--numstat", "-M", base, head])).split("\n")) {
+    const [added, removed] = line.split("	");
+    insertions += Number(added) || 0;
+    deletions += Number(removed) || 0;
+  }
+  return { files, insertions, deletions };
+}
+var Worktrees = class {
+  config;
+  log;
+  locks = /* @__PURE__ */ new Map();
+  constructor(config2, log) {
+    this.config = config2;
+    this.log = log;
+  }
+  recordPath(rootId) {
+    return join5(this.config.worktreesDir, `${rootId}.json`);
+  }
+  async load(rootId) {
+    try {
+      return JSON.parse(await readFile3(this.recordPath(rootId), "utf8"));
+    } catch {
+      return void 0;
+    }
+  }
+  async save(record2) {
+    record2.updatedAt = Date.now();
+    await mkdir2(this.config.worktreesDir, { recursive: true });
+    await writeFile(this.recordPath(record2.rootId), `${JSON.stringify(record2, null, 2)}
+`);
+  }
+  /**
+   * Add a worktree on a new branch: from `from` (default HEAD), optionally
+   * with a snapshot commit of the repository's uncommitted and untracked
+   * changes, with submodules and dependency directories. Call inside withRepoLock.
+   */
+  async prepare(options) {
+    const { top, path, branch, subdir } = options;
+    const origin = options.from ?? (await git(top, ["rev-parse", "--verify", "HEAD"], { allowFail: true })).stdout.trim();
+    if (!origin) throw new Error(`the repository at ${top} has no commits yet; worktree isolation needs one`);
+    await mkdir2(dirname2(path), { recursive: true });
+    await git(top, ["worktree", "add", "--quiet", "-b", branch, path, origin]);
+    const snapshot = { trackedChanges: false, untrackedFiles: 0, skipped: [] };
+    if (options.includeUncommitted) await this.copyUncommitted(top, path, snapshot);
+    if (snapshot.trackedChanges || snapshot.untrackedFiles > 0) {
+      await git(path, ["add", "-A"]);
+      await git(path, ["commit", "--quiet", "--no-verify", "-m", "pi-delegate: snapshot of uncommitted changes"]);
+    }
+    const base = await gitText(path, ["rev-parse", "HEAD"]);
+    await this.initSubmodules(path, snapshot);
+    const deps = await this.provideDependencies(top, path, subdir);
+    return { origin, base, snapshot, deps };
+  }
+  /** Run `task` while holding the repository's lock (in this process and across bridge processes). */
+  withRepoLock(repoRoot, task) {
+    return this.withLock(repoRoot, task);
+  }
+  async create(rootId, cwd, includeUncommitted) {
+    const top = await repoRootOf(cwd);
+    if (!top) throw new Error(`isolation "worktree" needs cwd inside a git repository: ${cwd}`);
+    return this.withLock(top, async () => {
+      const subdir = relative2(real(top), real(cwd));
+      const path = join5(this.config.worktreesDir, `${basename(top)}-${rootId}`);
+      const branch = `pi-delegate/${rootId}`;
+      const { origin, base, snapshot, deps } = await this.prepare({ top, path, branch, subdir, includeUncommitted });
+      const record2 = {
+        rootId,
+        repoRoot: top,
+        path,
+        branch,
+        base,
+        origin,
+        subdir,
+        deps,
+        status: "active",
+        snapshot,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+      await this.save(record2);
+      this.log(`worktree ${rootId}: created ${path} (${branch}) from ${origin.slice(0, 8)}`);
+      return record2;
+    });
+  }
+  /** Commit whatever the job left in the worktree and refresh the change summary. */
+  async commitRun(record2, jobId, message2) {
+    if (!existsSync4(record2.path)) throw new Error(`worktree is missing: ${record2.path}`);
+    await git(record2.path, ["add", "-A"]);
+    for (const dir of record2.deps.dirs) await git(record2.path, ["reset", "--quiet", "--", dir], { allowFail: true });
+    const staged = await git(record2.path, ["diff", "--cached", "--quiet"], { allowFail: true });
+    if (staged.code !== 0) {
+      await git(record2.path, ["commit", "--quiet", "--no-verify", "-m", `pi-delegate ${jobId}: ${message2}`]);
+    }
+    record2.head = await gitText(record2.path, ["rev-parse", "HEAD"]);
+    record2.changes = await summarize(record2.path, record2.base, record2.head);
+    await this.save(record2);
+    return record2;
+  }
+  /**
+   * Commit the worktree's current state while a job is still running. Best
+   * effort: skipped when pi holds the index lock. Returns whether it committed.
+   */
+  async checkpoint(record2, jobId) {
+    if (!existsSync4(record2.path)) return false;
+    const add = await git(record2.path, ["add", "-A"], { allowFail: true });
+    if (add.code !== 0) return false;
+    for (const dir of record2.deps.dirs) await git(record2.path, ["reset", "--quiet", "--", dir], { allowFail: true });
+    const staged = await git(record2.path, ["diff", "--cached", "--quiet"], { allowFail: true });
+    if (staged.code === 0) return false;
+    const commit = await git(
+      record2.path,
+      ["commit", "--quiet", "--no-verify", "-m", `pi-delegate ${jobId}: checkpoint`],
+      {
+        allowFail: true
+      }
+    );
+    return commit.code === 0;
+  }
+  /** The job's changes (base..head) as a binary patch. */
+  async patch(record2) {
+    const head = record2.head ?? await gitText(record2.path, ["rev-parse", "HEAD"]);
+    return (await git(record2.repoRoot, ["diff", "--binary", "-M", record2.base, head])).stdoutBuffer;
+  }
+  /**
+   * Apply the job's changes to the repository's working tree. A clean apply
+   * removes the worktree and branch; conflicts keep the branch for a retry.
+   */
+  async apply(record2) {
+    return this.withLock(record2.repoRoot, async () => {
+      const files = record2.changes?.files ?? [];
+      const patch = await this.patch(record2);
+      if (patch.length === 0) {
+        await this.remove(record2, false, "merged");
+        return { outcome: "empty", files: [], conflicts: [], message: "The job made no changes; worktree removed." };
+      }
+      const check = await git(record2.repoRoot, ["apply", "--check", "--whitespace=nowarn"], {
+        input: patch,
+        allowFail: true
+      });
+      if (check.code === 0) {
+        await git(record2.repoRoot, ["apply", "--whitespace=nowarn"], { input: patch });
+        await this.remove(record2, false, "merged");
+        return {
+          outcome: "applied",
+          files,
+          conflicts: [],
+          message: "Applied to the working tree (unstaged). The worktree and branch were removed."
+        };
+      }
+      const threeWay = await git(record2.repoRoot, ["apply", "--3way", "--whitespace=nowarn"], {
+        input: patch,
+        allowFail: true
+      });
+      const unmerged = (await gitText(record2.repoRoot, ["diff", "--name-only", "--diff-filter=U"])).split("\n").filter(Boolean);
+      if (threeWay.code === 0) {
+        await this.remove(record2, false, "merged");
+        return {
+          outcome: "applied",
+          files,
+          conflicts: [],
+          message: "Applied with a 3-way merge (changes are staged). The worktree and branch were removed."
+        };
+      }
+      if (unmerged.length > 0) {
+        await this.remove(record2, true, "kept");
+        return {
+          outcome: "conflicts",
+          files,
+          conflicts: unmerged,
+          message: `Applied with conflicts; resolve the conflict markers in the listed files. Branch ${record2.branch} was kept.`
+        };
+      }
+      return {
+        outcome: "failed",
+        files,
+        conflicts: [],
+        message: `Nothing was applied: ${(threeWay.stderr || check.stderr).trim().slice(0, 1500)}
+The worktree is still active; merge branch ${record2.branch} manually or discard it.`
+      };
+    });
+  }
+  /** Remove the worktree directory; keep or delete the branch. */
+  async remove(record2, keepBranch, status) {
+    await git(record2.repoRoot, ["worktree", "remove", "--force", record2.path], { allowFail: true });
+    if (existsSync4(record2.path)) {
+      await rm2(record2.path, { recursive: true, force: true });
+      await git(record2.repoRoot, ["worktree", "prune"], { allowFail: true });
+    }
+    if (!keepBranch) await git(record2.repoRoot, ["branch", "-D", record2.branch], { allowFail: true });
+    record2.status = status;
+    record2.activeJob = void 0;
+    await this.save(record2);
+    this.log(`worktree ${record2.rootId}: ${status}`);
+  }
+  async copyUncommitted(top, path, snapshot) {
+    const patch = (await git(top, ["diff", "--binary", "HEAD"])).stdoutBuffer;
+    if (patch.length > 0) {
+      const applied = await git(path, ["apply", "--whitespace=nowarn"], { input: patch, allowFail: true });
+      if (applied.code === 0) snapshot.trackedChanges = true;
+      else snapshot.skipped.push(`uncommitted changes to tracked files (git apply: ${applied.stderr.trim()})`);
+    }
+    const untracked = (await git(top, ["ls-files", "--others", "--exclude-standard", "-z"])).stdout.split("\0").filter(Boolean);
+    let total = 0;
+    for (const file of untracked) {
+      const source = join5(top, file);
+      let size = 0;
+      try {
+        const info = lstatSync(source);
+        if (!info.isFile() && !info.isSymbolicLink()) continue;
+        size = info.size;
+      } catch {
+        continue;
+      }
+      if (size > MAX_UNTRACKED_FILE || total + size > MAX_UNTRACKED_TOTAL) {
+        snapshot.skipped.push(file);
+        continue;
+      }
+      total += size;
+      const target = join5(path, file);
+      await mkdir2(dirname2(target), { recursive: true });
+      await cp(source, target, { verbatimSymlinks: true });
+      snapshot.untrackedFiles += 1;
+    }
+  }
+  /**
+   * Provide ignored dependency directories (node_modules, .venv, ...) so
+   * tests can run in the worktree. "clone" makes copy-on-write clones, which
+   * the job can change without touching the repository's copy; where the
+   * file system cannot clone, the directory is left out rather than shared.
+   */
+  async provideDependencies(top, path, subdir) {
+    const mode = this.config.worktreeDeps;
+    const deps = { mode, dirs: [], failed: [] };
+    if (mode === "none") return deps;
+    for (const dir of [.../* @__PURE__ */ new Set(["", subdir])]) {
+      for (const name of this.config.worktreeDepDirs) {
+        const rel = join5(dir, name);
+        const source = join5(top, rel);
+        const target = join5(path, rel);
+        try {
+          if (!(await stat2(source)).isDirectory() || existsSync4(target)) continue;
+        } catch {
+          continue;
+        }
+        const ignored = await git(top, ["check-ignore", "-q", rel], { allowFail: true });
+        if (ignored.code !== 0) continue;
+        await mkdir2(dirname2(target), { recursive: true });
+        if (mode === "link") {
+          await symlink(source, target, "dir");
+          deps.dirs.push(rel);
+          continue;
+        }
+        try {
+          await cloneTree(source, target);
+          deps.dirs.push(rel);
+        } catch (error2) {
+          await rm2(target, { recursive: true, force: true });
+          deps.failed.push(`${rel} (${error2 instanceof Error ? error2.message.split("\n")[0] : String(error2)})`);
+        }
+      }
+    }
+    return deps;
+  }
+  /** Check out submodules in the worktree (best effort; may need the network). */
+  async initSubmodules(path, snapshot) {
+    if (!existsSync4(join5(path, ".gitmodules"))) return;
+    const result = await git(
+      path,
+      ["-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive", "--quiet"],
+      { allowFail: true }
+    );
+    if (result.code !== 0)
+      snapshot.skipped.push(`submodules (git submodule update: ${result.stderr.trim().slice(0, 300)})`);
+  }
+  /**
+   * Serialize git operations per repository: within this process with a
+   * promise chain, and across bridge processes (several Claude Code sessions)
+   * with a lock directory.
+   */
+  async withLock(key, task) {
+    const previous = this.locks.get(key) ?? Promise.resolve();
+    const next = previous.catch(() => {
+    }).then(() => this.withFileLock(key, task));
+    this.locks.set(
+      key,
+      next.catch(() => {
+      })
+    );
+    return next;
+  }
+  async withFileLock(key, task) {
+    const lockDir = join5(this.config.worktreesDir, ".locks", createHash3("sha1").update(key).digest("hex").slice(0, 16));
+    await mkdir2(dirname2(lockDir), { recursive: true });
+    const deadline = Date.now() + LOCK_WAIT_MS;
+    for (; ; ) {
+      try {
+        await mkdir2(lockDir);
+        await writeFile(join5(lockDir, "owner"), `${process.pid}
+`);
+        break;
+      } catch (error2) {
+        if (error2.code !== "EEXIST") throw error2;
+        if (await lockIsStale(lockDir)) {
+          await rm2(lockDir, { recursive: true, force: true });
+          continue;
+        }
+        if (Date.now() > deadline) throw new Error(`timed out waiting for the git lock on ${key}`);
+        await new Promise((resolve4) => setTimeout(resolve4, 150));
+      }
+    }
+    try {
+      return await task();
+    } finally {
+      await rm2(join5(lockDir, "owner"), { force: true });
+      await rmdir(lockDir).catch(() => {
+      });
+    }
+  }
+};
+async function cloneTree(source, target) {
+  const args = process.platform === "darwin" ? ["-cR", source, target] : ["-a", "--reflink=always", "--", source, target];
+  await execFileAsync("cp", args, { maxBuffer: 16 * 1024 * 1024 });
+}
+async function lockIsStale(lockDir) {
+  let age2;
+  try {
+    age2 = Date.now() - (await stat2(lockDir)).mtimeMs;
+  } catch {
+    return false;
+  }
+  if (age2 > LOCK_STALE_MS) return true;
+  const owner = Number((await readFile3(join5(lockDir, "owner"), "utf8").catch(() => "")).trim());
+  if (!owner) return age2 > 5e3;
+  try {
+    process.kill(owner, 0);
+    return false;
+  } catch (error2) {
+    return error2.code === "ESRCH";
+  }
+}
+
+// src/bridge/job.ts
+var RECENT_LIMIT = 30;
+var BUDGET_GRACE_TURNS = 3;
+var DIALOG_METHODS = /* @__PURE__ */ new Set(["select", "confirm", "input", "editor"]);
+var WRITE_TOOLS = /* @__PURE__ */ new Set(["write", "edit"]);
+var TEAM_TOOLS = ["team_board", "team_add_task", "team_send", "team_note"];
+function oneLine(text2, max) {
+  const flat = text2.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}\u2026` : flat;
+}
+function summarizeArgs(args) {
+  if (!args || typeof args !== "object") return "";
+  const record2 = args;
+  for (const key of ["command", "path", "pattern", "query", "url", "status"]) {
+    const value = record2[key];
+    if (typeof value === "string" && value) return oneLine(value, 120);
+  }
+  return oneLine(JSON.stringify(record2), 120);
+}
+function textOf(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.filter(
+    (block) => block?.type === "text" && typeof block.text === "string"
+  ).map((block) => block.text).join("\n").trim();
+}
+function num(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+function asReport(value) {
+  if (!value || typeof value !== "object") return void 0;
+  const report = value;
+  if (typeof report.status !== "string" || typeof report.summary !== "string") return void 0;
+  return report;
+}
+var Job = class {
+  id;
+  spec;
+  createdAt = Date.now();
+  paths;
+  deps;
+  state = "queued";
+  proc;
+  startedAt;
+  endedAt;
+  model;
+  sessionId;
+  sessionFile;
+  turns = 0;
+  toolCalls = 0;
+  policyBlocks = 0;
+  activity;
+  recent = [];
+  warnings = [];
+  filesWritten = /* @__PURE__ */ new Set();
+  pending = /* @__PURE__ */ new Map();
+  usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
+  report;
+  lastAssistantText;
+  lastStop;
+  fatalError;
+  error;
+  stderrTail;
+  worktree;
+  next;
+  chainEnd;
+  checkpointTimer;
+  stopRequest;
+  budgetSteeredAtTurn;
+  costUnknownWarned = false;
+  /** Set while an interrupting steer aborts the current run; its aborted settle is not the end of the job. */
+  interrupting = false;
+  runningTools = /* @__PURE__ */ new Map();
+  listeners = /* @__PURE__ */ new Set();
+  timeoutTimer;
+  finishing;
+  /** Terminal and its follow-up work (next autopilot round, team update) is in place. */
+  settledFlag = false;
+  events;
+  stderr;
+  persistChain = Promise.resolve();
+  constructor(id, spec, deps) {
+    this.id = id;
+    this.spec = { ...spec, rootId: spec.rootId ?? id };
+    this.deps = deps;
+    const dir = join6(deps.config.jobsDir, id);
+    this.paths = {
+      dir,
+      events: join6(dir, "events.jsonl"),
+      stderr: join6(dir, "stderr.log"),
+      record: join6(dir, "job.json")
+    };
+  }
+  get rootId() {
+    return this.spec.rootId ?? this.id;
+  }
+  get isTerminal() {
+    return TERMINAL_STATES.has(this.state);
+  }
+  /**
+   * Finished for waiters: terminal, and any next autopilot round is linked.
+   * (A job turns terminal a moment before onFinished links the next round.)
+   */
+  get isSettled() {
+    return this.settledFlag;
+  }
+  get currentState() {
+    return this.state;
+  }
+  get hasPendingInput() {
+    return this.pending.size > 0;
+  }
+  /** Subscribe to any visible change (state, activity, progress, dialogs). */
+  onChange(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  /** Resolves when the job finishes, a dialog needs an answer, the timeout passes, or `signal` aborts. */
+  waitForAttention(timeoutMs, signal) {
+    const check = () => this.settledFlag ? "done" : this.hasPendingInput ? "input" : void 0;
+    const now = check();
+    if (now) return Promise.resolve(now);
+    return new Promise((resolvePromise) => {
+      const finish = (value) => {
+        clearTimeout(timer);
+        off();
+        signal?.removeEventListener("abort", onAbort);
+        resolvePromise(value);
+      };
+      const timer = setTimeout(() => finish("timeout"), timeoutMs);
+      const off = this.onChange(() => {
+        const value = check();
+        if (value) finish(value);
+      });
+      const onAbort = () => finish("timeout");
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+  /** Resolves true once terminal, false on timeout. */
+  async waitUntilDone(timeoutMs) {
+    if (this.settledFlag) return true;
+    return new Promise((resolvePromise) => {
+      const timer = setTimeout(() => {
+        off();
+        resolvePromise(false);
+      }, timeoutMs);
+      const off = this.onChange(() => {
+        if (!this.settledFlag) return;
+        clearTimeout(timer);
+        off();
+        resolvePromise(true);
+      });
+    });
+  }
+  snapshot() {
+    return {
+      id: this.id,
+      spec: this.spec,
+      state: this.state,
+      stopReason: this.stopRequest?.reason,
+      error: this.error,
+      createdAt: this.createdAt,
+      startedAt: this.startedAt,
+      endedAt: this.endedAt,
+      pid: this.isTerminal ? void 0 : this.proc?.pid,
+      owner: this.deps.owner,
+      model: this.model,
+      sessionId: this.sessionId,
+      sessionFile: this.sessionFile,
+      turns: this.turns,
+      toolCalls: this.toolCalls,
+      activity: this.activity,
+      recent: [...this.recent],
+      warnings: [...this.warnings],
+      filesWritten: [...this.filesWritten],
+      policyBlocks: this.policyBlocks,
+      pendingInput: [...this.pending.values()].map((entry) => entry.input),
+      usage: { ...this.usage },
+      report: this.report,
+      lastAssistantText: this.lastAssistantText,
+      stderrTail: this.stderrTail,
+      worktree: this.worktree ? { ...this.worktree } : void 0,
+      next: this.next,
+      chainEnd: this.chainEnd,
+      paths: this.paths
+    };
+  }
+  /** Record the next autopilot round, or why the chain ended. */
+  async setChain(next, chainEnd) {
+    this.next = next;
+    this.chainEnd = chainEnd;
+    await this.persist();
+  }
+  get owner() {
+    return this.deps.owner;
+  }
+  /** Write the initial record while the job waits in the queue. */
+  async init() {
+    await mkdir3(this.paths.dir, { recursive: true });
+    await this.persist();
+  }
+  async start() {
+    if (this.state !== "queued") return;
+    const { config: config2 } = this.deps;
+    this.state = "starting";
+    this.startedAt = Date.now();
+    this.activity = this.spec.isolation === "worktree" ? "preparing worktree" : "starting pi";
+    this.notify();
+    try {
+      await mkdir3(this.paths.dir, { recursive: true });
+      await mkdir3(config2.sessionsDir, { recursive: true });
+      this.events = createWriteStream(this.paths.events, { flags: "a" });
+      this.stderr = createWriteStream(this.paths.stderr, { flags: "a" });
+      this.timeoutTimer = setTimeout(() => {
+        void this.requestStop("timeout", `timed out after ${this.spec.timeoutS}s`);
+      }, this.spec.timeoutS * 1e3);
+      const { cwd, writeRoots, extraWritable } = await this.prepareWorkspace();
+      if (this.stopRequest || this.finishing) {
+        await this.finish();
+        await this.releaseWorktree();
+        return;
+      }
+      const writable = canWrite(this.spec.tools);
+      const context = {
+        canWrite: writable,
+        bash: this.spec.tools.includes("bash") ? writable ? "full" : "read-only" : "none",
+        worktree: this.worktree ? { branch: this.worktree.branch } : this.spec.team && writable ? { branch: `the team's member branch` } : void 0,
+        progressPath: this.spec.team ? void 0 : progressPath(config2, this.rootId)
+      };
+      const systemFile = join6(this.paths.dir, "system.md");
+      await writeFile2(systemFile, buildSystemAppend(this.spec, context));
+      const proc = new PiRpcProcess({
+        bin: config2.piBin,
+        args: this.buildArgs(systemFile),
+        cwd,
+        env: this.buildEnv(writeRoots, extraWritable, writable),
+        onRecord: (record2) => this.handleRecord(record2),
+        onStderr: (chunk) => this.stderr?.write(chunk),
+        onExit: (info) => this.handleExit(info)
+      });
+      this.proc = proc;
+      this.activity = "starting pi";
+      proc.start();
+      void this.persist();
+      this.startCheckpoints();
+      const state = await proc.request({ type: "get_state" }, config2.startupTimeoutMs);
+      this.applyState(state);
+      if (this.stopRequest || this.finishing) {
+        await this.finish();
+        return;
+      }
+      this.state = "running";
+      this.activity = "sending task";
+      this.notify();
+      void this.persist();
+      const accepted = await proc.request(
+        { type: "prompt", message: this.spec.task },
+        6e4
+      );
+      if (accepted?.disposition === "handled") {
+        this.warn("pi handled the task as a command without starting a run");
+        await this.finish();
+      }
+    } catch (error2) {
+      if (!this.finishing) {
+        this.fatalError = error2 instanceof Error ? error2.message : String(error2);
+        await this.finish();
+      }
+    }
+  }
+  /**
+   * Send a message from the lead. Normally pi reads it after its current turn;
+   * with `interrupt`, the current run (including a running command) is aborted
+   * and the message starts a new run in the same session right away.
+   */
+  async steer(message2, interrupt = false) {
+    if (this.state !== "running" || !this.proc || this.finishing || this.stopRequest) {
+      throw new Error(`job ${this.id} is ${this.state}; only running jobs can be steered`);
+    }
+    if (!interrupt) {
+      await this.proc.request({ type: "steer", message: leadSteer(message2) });
+      this.pushRecent({ kind: "notice", text: `lead: ${oneLine(message2, 160)}` });
+      return;
+    }
+    if (this.interrupting) throw new Error(`job ${this.id} is already being interrupted`);
+    this.interrupting = true;
+    this.pushRecent({ kind: "notice", text: `lead interrupted: ${oneLine(message2, 160)}` });
+    try {
+      this.cancelPending("the lead interrupted the job");
+      await this.proc.request({ type: "abort" }, 2e4);
+      if (this.finishing || this.stopRequest) throw new Error(`job ${this.id} ended while being interrupted`);
+      await this.proc.request({ type: "prompt", message: leadSteer(message2) }, 6e4);
+    } finally {
+      this.interrupting = false;
+    }
+  }
+  /** Answer a pending dialog. */
+  respond(requestId, answer) {
+    const entry = requestId ? this.pending.get(requestId) : this.pending.size === 1 ? [...this.pending.values()][0] : void 0;
+    if (!entry) {
+      if (this.pending.size === 0) throw new Error(`job ${this.id} has no pending question`);
+      throw new Error(
+        requestId ? `job ${this.id} has no pending question ${requestId}` : `job ${this.id} has ${this.pending.size} pending questions; pass request_id`
+      );
+    }
+    const { input } = entry;
+    let response;
+    if ("cancel" in answer) response = { cancelled: true };
+    else if ("confirmed" in answer) {
+      if (input.method !== "confirm") throw new Error(`${input.id} is a ${input.method} question; answer with value`);
+      response = { confirmed: answer.confirmed };
+    } else {
+      if (input.method === "confirm") throw new Error(`${input.id} is a yes/no question; answer with confirmed`);
+      if (input.method === "select" && input.options && !input.options.includes(answer.value)) {
+        throw new Error(`value must be one of: ${input.options.join(", ")}`);
+      }
+      response = { value: answer.value };
+    }
+    if (!this.proc?.write({ type: "extension_ui_response", id: input.id, ...response })) {
+      throw new Error(`job ${this.id} is no longer running`);
+    }
+    clearTimeout(entry.timer);
+    this.pending.delete(input.id);
+    const shown = "cancel" in answer ? "cancelled" : "confirmed" in answer ? answer.confirmed ? "yes" : "no" : answer.value;
+    this.pushRecent({ kind: "notice", text: `lead answered "${oneLine(input.title, 80)}": ${oneLine(shown, 80)}` });
+    void this.persist();
+    return input;
+  }
+  /**
+   * Stop the job early. Running pi gets an RPC abort so it can settle and the
+   * partial state is kept; a queued job ends without starting.
+   */
+  async requestStop(kind, reason) {
+    if (this.isTerminal || this.stopRequest) return this.finishing;
+    this.stopRequest = { kind, reason };
+    this.deps.log(`job ${this.id}: stop requested (${reason})`);
+    this.activity = "stopping";
+    this.cancelPending("the job is stopping");
+    this.notify();
+    if (this.state === "running" && this.proc && !this.proc.exited) {
+      try {
+        await this.proc.request({ type: "abort" }, 2e4);
+      } catch (error2) {
+        this.warn(`abort did not complete cleanly: ${error2 instanceof Error ? error2.message : String(error2)}`);
+      }
+    }
+    await this.finish();
+  }
+  /** Bridge shutdown: end the process without collecting anything. */
+  kill() {
+    if (this.isTerminal) return;
+    this.stopRequest ??= { kind: "user", reason: "pi-delegate shut down" };
+    this.proc?.kill();
+    if (!this.proc) void this.finish();
+  }
+  async prepareWorkspace() {
+    if (this.spec.team) {
+      const { writeRoots, extraWritable: extraWritable2 } = this.spec.team;
+      return { cwd: this.spec.cwd, writeRoots: [...writeRoots, tmpdir2()], extraWritable: extraWritable2 };
+    }
+    if (this.spec.isolation !== "worktree") {
+      const repo = canWrite(this.spec.tools) ? await repoRootOf(this.spec.cwd) : void 0;
+      const common2 = repo ? await gitPath(repo, "--git-common-dir") : void 0;
+      return { cwd: this.spec.cwd, writeRoots: [this.spec.cwd, tmpdir2()], extraWritable: common2 ? [common2] : [] };
+    }
+    const { worktrees } = this.deps;
+    let record2;
+    if (this.spec.parentId) {
+      record2 = await worktrees.load(this.rootId);
+      if (!record2) throw new Error(`the worktree of job ${this.rootId} was not found`);
+      if (record2.status !== "active") {
+        throw new Error(`the worktree of job ${this.rootId} was already ${record2.status}; start a new job instead`);
+      }
+    } else {
+      record2 = await worktrees.create(this.rootId, this.spec.cwd, this.spec.includeUncommitted);
+      for (const skipped of record2.snapshot.skipped) this.warn(`not copied into the worktree: ${skipped}`);
+      for (const failed of record2.deps.failed) {
+        this.warn(`could not clone ${failed} into the worktree (copy-on-write unsupported here); pi has to install it`);
+      }
+    }
+    record2.activeJob = this.id;
+    await worktrees.save(record2);
+    this.worktree = record2;
+    const gitDir = await gitPath(record2.path, "--git-dir");
+    const common = await gitPath(record2.path, "--git-common-dir");
+    const extraWritable = [
+      gitDir,
+      common && join6(common, "objects"),
+      common && join6(common, "refs", "heads", "pi-delegate"),
+      common && join6(common, "logs", "refs", "heads", "pi-delegate")
+    ].filter((path) => Boolean(path));
+    return { cwd: join6(record2.path, record2.subdir), writeRoots: [record2.path, tmpdir2()], extraWritable };
+  }
+  /** Clear this job's claim on the worktree when it stopped while the worktree was being prepared. */
+  async releaseWorktree() {
+    if (this.worktree?.activeJob !== this.id) return;
+    this.worktree.activeJob = void 0;
+    await this.deps.worktrees.save(this.worktree).catch(() => {
+    });
+    void this.persist();
+  }
+  buildArgs(systemFile) {
+    const { config: config2 } = this.deps;
+    const tools = [.../* @__PURE__ */ new Set([...this.spec.tools, REPORT_TOOL, ...this.spec.team ? TEAM_TOOLS : []])];
+    const label = this.spec.name ? `delegate ${this.id}: ${this.spec.name}` : `delegate ${this.id}`;
+    const args = ["--session-dir", config2.sessionsDir];
+    if (this.spec.resumeSession) args.push("--session", this.spec.resumeSession);
+    else if (this.spec.forkSession) args.push("--fork", this.spec.forkSession);
+    if (!this.spec.resumeSession) args.push("--name", label);
+    if (config2.piExtensions !== "all") args.push("--no-extensions");
+    args.push("-e", config2.extensionPath);
+    for (const extension of [...config2.piExtensionList, ...this.spec.extensions ?? []]) args.push("-e", extension);
+    args.push("--tools", tools.join(","), "--append-system-prompt", systemFile);
+    if (this.spec.model) args.push("--model", this.spec.model);
+    if (this.spec.thinking) args.push("--thinking", this.spec.thinking);
+    return args;
+  }
+  buildEnv(writeRoots, extraWritable, writable) {
+    const { config: config2 } = this.deps;
+    const env = scrubEnvironment(process.env, config2.scrubEnv);
+    env.PATH = [env.PATH, dirname3(process.execPath)].filter(Boolean).join(delimiter);
+    env.PI_DELEGATE = "1";
+    env.PI_DELEGATE_JOB_ID = this.id;
+    if (this.spec.team) {
+      env.PI_DELEGATE_TEAM_ID = this.spec.team.teamId;
+      env.PI_DELEGATE_MEMBER = this.spec.team.member;
+      env.PI_DELEGATE_MEMBER_TOKEN = this.spec.team.token;
+      env.PI_DELEGATE_SOCKET = this.spec.team.socket;
+    }
+    env.PI_DELEGATE_POLICY = JSON.stringify({
+      writeRoots,
+      bash: writable ? "full" : "read-only",
+      isolated: this.spec.isolation === "worktree" || this.spec.team !== void 0,
+      protectSecrets: config2.protectSecrets,
+      askTimeoutMs: config2.uiTimeoutMs,
+      sandbox: config2.sandbox,
+      extraWritable,
+      denyRead: [config2.tokenPath]
+    });
+    return env;
+  }
+  applyState(state) {
+    if (!state) return;
+    if (typeof state.sessionId === "string") this.sessionId = state.sessionId;
+    if (typeof state.sessionFile === "string") this.sessionFile = state.sessionFile;
+    const model = state.model;
+    if (model?.provider && model.id) this.model = `${model.provider}/${model.id}`;
+  }
+  handleRecord(record2) {
+    if (record2.type !== "message_update" && record2.type !== "tool_execution_update") {
+      this.events?.write(`${JSON.stringify({ _t: Date.now(), ...record2 })}
+`);
+    }
+    switch (record2.type) {
+      case "agent_start":
+        this.setActivity("thinking");
+        break;
+      case "message_update":
+        this.onMessageUpdate(record2.assistantMessageEvent);
+        break;
+      case "message_end":
+        this.onMessageEnd(record2.message);
+        break;
+      case "tool_execution_start":
+        this.onToolStart(record2);
+        break;
+      case "tool_execution_end":
+        this.onToolEnd(record2);
+        break;
+      case "turn_end":
+        this.turns += 1;
+        this.notify();
+        this.checkBudget();
+        break;
+      case "auto_retry_start":
+        this.setActivity(
+          `retrying (${num(record2.attempt)}/${num(record2.maxAttempts)}) after: ${oneLine(String(record2.errorMessage ?? ""), 160)}`
+        );
+        break;
+      case "auto_retry_end":
+        if (record2.success === false) this.warn(`retries exhausted: ${oneLine(String(record2.finalError ?? ""), 300)}`);
+        break;
+      case "compaction_start":
+        this.setActivity(`compacting context (${String(record2.reason ?? "")})`);
+        break;
+      case "compaction_end":
+        this.pushRecent({ kind: "notice", text: record2.result ? "context compacted" : "context compaction failed" });
+        break;
+      case "extension_error":
+        this.warn(`pi extension error in ${String(record2.event)}: ${oneLine(String(record2.error ?? ""), 300)}`);
+        break;
+      case "extension_ui_request":
+        this.onUiRequest(record2);
+        break;
+      case "agent_settled":
+        if (this.interrupting && record2.aborted === true) break;
+        void this.finish();
+        break;
+      default:
+        break;
+    }
+  }
+  onMessageUpdate(event) {
+    const type = typeof event?.type === "string" ? event.type : "";
+    if (type.startsWith("thinking")) this.setActivity("thinking");
+    else if (type.startsWith("text")) this.setActivity("writing");
+    else if (type === "toolcall_start") this.setActivity(`preparing ${String(event?.toolName ?? "tool")} call`);
+  }
+  onMessageEnd(message2) {
+    if (message2?.role !== "assistant") return;
+    const usage = message2.usage;
+    if (usage) {
+      const cost = usage.cost;
+      if (this.spec.maxCostUsd !== void 0 && !this.costUnknownWarned && num(usage.input) + num(usage.output) > 0 && num(cost?.total) === 0) {
+        this.costUnknownWarned = true;
+        this.warn(
+          "this model reports no cost (subscription, OAuth, or unpriced), so max_cost_usd cannot be enforced; use max_turns or timeout_s"
+        );
+      }
+      this.usage.input += num(usage.input);
+      this.usage.output += num(usage.output);
+      this.usage.cacheRead += num(usage.cacheRead);
+      this.usage.cacheWrite += num(usage.cacheWrite);
+      this.usage.costUsd += num(cost?.total);
+    }
+    if (typeof message2.provider === "string" && typeof message2.model === "string") {
+      this.model = `${message2.provider}/${message2.model}`;
+    }
+    const text2 = textOf(message2.content);
+    if (text2) this.lastAssistantText = text2;
+    const stopReason = String(message2.stopReason ?? "");
+    this.lastStop = {
+      reason: stopReason,
+      error: typeof message2.errorMessage === "string" ? message2.errorMessage : void 0
+    };
+    if (stopReason === "length") this.warn("a model response hit the output token limit");
+    this.checkBudget();
+  }
+  onToolStart(record2) {
+    const id = String(record2.toolCallId ?? "");
+    const name = String(record2.toolName ?? "tool");
+    const summary = summarizeArgs(record2.args);
+    this.runningTools.set(id, { name, summary, args: record2.args });
+    this.toolCalls += 1;
+    this.setActivity(summary ? `${name}: ${summary}` : name);
+  }
+  onToolEnd(record2) {
+    const id = String(record2.toolCallId ?? "");
+    const name = String(record2.toolName ?? "tool");
+    const running = this.runningTools.get(id);
+    this.runningTools.delete(id);
+    const ok = record2.isError !== true;
+    const durationMs = typeof record2.durationMs === "number" ? record2.durationMs : void 0;
+    const result = record2.result;
+    if (name === REPORT_TOOL && ok) {
+      this.report = asReport(result?.details) ?? asReport(running?.args) ?? this.report;
+    }
+    if (WRITE_TOOLS.has(name) && ok) {
+      const path = running?.args?.path;
+      const base = this.worktree ? join6(this.worktree.path, this.worktree.subdir) : this.spec.cwd;
+      if (typeof path === "string" && path) this.filesWritten.add(resolve2(base, path.replace(/^@/, "")));
+    }
+    const summary = running?.summary ?? "";
+    const label = summary ? `${name}: ${summary}` : name;
+    const message2 = ok ? "" : textOf(result?.content).trimStart();
+    if (message2.startsWith(POLICY_PREFIX)) {
+      this.policyBlocks += 1;
+      this.warn(`policy blocked ${label} \u2014 ${oneLine(message2.slice(POLICY_PREFIX.length), 240)}`);
+    } else {
+      this.pushRecent({ kind: "tool", text: label, ok, durationMs });
+    }
+    const next = [...this.runningTools.values()].at(-1);
+    this.setActivity(next ? `${next.name}: ${next.summary}` : "thinking");
+  }
+  onUiRequest(record2) {
+    const method = String(record2.method ?? "");
+    const title = String(record2.title ?? "");
+    if (DIALOG_METHODS.has(method)) {
+      const id = String(record2.id ?? "");
+      if (this.deps.config.uiMode === "cancel" || this.stopRequest) {
+        this.proc?.write({ type: "extension_ui_response", id, cancelled: true });
+        this.warn(`auto-cancelled a ${method} dialog from a pi extension${title ? `: ${oneLine(title, 160)}` : ""}`);
+        return;
+      }
+      const timeoutMs = typeof record2.timeout === "number" ? record2.timeout : this.deps.config.uiTimeoutMs;
+      const input = {
+        id,
+        method,
+        title,
+        message: typeof record2.message === "string" ? record2.message : void 0,
+        options: Array.isArray(record2.options) ? record2.options.map(String) : void 0,
+        placeholder: typeof record2.placeholder === "string" ? record2.placeholder : void 0,
+        at: Date.now(),
+        expiresAt: Date.now() + timeoutMs
+      };
+      const timer = setTimeout(() => {
+        if (!this.pending.has(id)) return;
+        this.pending.delete(id);
+        this.proc?.write({ type: "extension_ui_response", id, cancelled: true });
+        this.warn(`nobody answered "${oneLine(title, 120)}" within ${Math.round(timeoutMs / 1e3)}s; it was cancelled`);
+      }, timeoutMs);
+      timer.unref();
+      this.pending.set(id, { input, timer });
+      this.setActivity(`waiting for the lead: ${oneLine(title, 120)}`);
+      this.pushRecent({ kind: "notice", text: `pi asks (${method}): ${oneLine(title, 160)}` });
+      void this.persist();
+    } else if (method === "notify") {
+      const message2 = oneLine(String(record2.message ?? ""), 300);
+      if (!message2) return;
+      if (record2.notifyType === "warning" || record2.notifyType === "error") this.warn(`pi: ${message2}`);
+      else this.pushRecent({ kind: "notice", text: `pi: ${message2}` });
+    }
+  }
+  cancelPending(reason) {
+    for (const { input, timer } of this.pending.values()) {
+      clearTimeout(timer);
+      this.proc?.write({ type: "extension_ui_response", id: input.id, cancelled: true });
+      this.pushRecent({ kind: "notice", text: `cancelled "${oneLine(input.title, 80)}": ${reason}` });
+    }
+    this.pending.clear();
+  }
+  checkBudget() {
+    if (this.state !== "running" || this.stopRequest || this.finishing) return;
+    const { maxTurns, maxCostUsd } = this.spec;
+    let over;
+    if (maxTurns !== void 0 && this.turns >= maxTurns) over = `${this.turns}/${maxTurns} turns`;
+    else if (maxCostUsd !== void 0 && this.usage.costUsd >= maxCostUsd) {
+      over = `$${this.usage.costUsd.toFixed(2)} of $${maxCostUsd.toFixed(2)}`;
+    }
+    if (!over) return;
+    if (this.budgetSteeredAtTurn === void 0) {
+      this.budgetSteeredAtTurn = this.turns;
+      this.warn(`budget reached (${over}); asked pi to wrap up`);
+      this.proc?.request({ type: "steer", message: budgetSteer(over) }).catch((error2) => {
+        this.deps.log(`job ${this.id}: steer failed: ${String(error2)}`);
+      });
+    } else if (this.turns >= this.budgetSteeredAtTurn + BUDGET_GRACE_TURNS) {
+      void this.requestStop("budget", `budget exceeded (${over}) and pi did not wrap up`);
+    }
+  }
+  handleExit(info) {
+    if (this.finishing) return;
+    const tail = this.proc?.stderrTail(1500);
+    this.fatalError = info.spawnError ? `could not start pi (${this.deps.config.piBin}): ${info.spawnError}` : `pi exited unexpectedly (code=${info.code ?? "null"} signal=${info.signal ?? "null"})${tail ? `
+${tail}` : ""}`;
+    void this.finish();
+  }
+  /** Collect final stats, stop pi, commit worktree changes, decide the outcome, persist. Idempotent. */
+  finish() {
+    this.finishing ??= this.doFinish().catch((error2) => {
+      this.deps.log(`job ${this.id}: finish failed: ${String(error2)}`);
+    });
+    return this.finishing;
+  }
+  /** Periodically commit a worktree job's progress so a crash or reboot loses little. */
+  startCheckpoints() {
+    const minutes = this.deps.config.checkpointMinutes;
+    if (!this.worktree || minutes <= 0) return;
+    this.checkpointTimer = setInterval(() => {
+      const record2 = this.worktree;
+      if (!record2 || this.finishing || this.isTerminal) return;
+      this.deps.worktrees.checkpoint(record2, this.id).then((committed) => {
+        if (committed) this.pushRecent({ kind: "notice", text: "checkpoint committed" });
+      }).catch((error2) => this.deps.log(`job ${this.id}: checkpoint failed: ${String(error2)}`));
+    }, minutes * 6e4);
+    this.checkpointTimer.unref();
+  }
+  async doFinish() {
+    clearTimeout(this.timeoutTimer);
+    clearInterval(this.checkpointTimer);
+    const proc = this.proc;
+    if (proc && !proc.exited && this.state !== "starting") {
+      this.setActivity("collecting results");
+      try {
+        const stats = await proc.request({ type: "get_session_stats" }, 1e4);
+        const tokens = stats?.tokens;
+        if (tokens) {
+          this.usage = {
+            input: num(tokens.input),
+            output: num(tokens.output),
+            cacheRead: num(tokens.cacheRead),
+            cacheWrite: num(tokens.cacheWrite),
+            costUsd: num(stats.cost)
+          };
+        }
+        if (typeof stats?.sessionFile === "string") this.sessionFile = stats.sessionFile;
+      } catch {
+      }
+      if (!this.lastAssistantText) {
+        try {
+          const text2 = await proc.request({ type: "get_last_assistant_text" }, 5e3);
+          if (text2?.text) this.lastAssistantText = text2.text;
+        } catch {
+        }
+      }
+    }
+    this.cancelPending("the job finished");
+    if (proc) {
+      await proc.stop(this.deps.config.stopGraceMs);
+      this.stderrTail = proc.stderrTail() || void 0;
+    }
+    await this.commitWorktree();
+    this.state = this.decideOutcome();
+    this.endedAt = Date.now();
+    this.activity = void 0;
+    await this.persist();
+    await Promise.all([closeStream(this.events), closeStream(this.stderr)]);
+    this.deps.log(`job ${this.id}: ${this.state}${this.error ? ` (${oneLine(this.error, 200)})` : ""}`);
+    try {
+      await this.deps.onFinished(this);
+    } catch (error2) {
+      this.deps.log(`job ${this.id}: onFinished failed: ${String(error2)}`);
+    }
+    this.settledFlag = true;
+    this.notify();
+    this.deps.onSettled(this);
+  }
+  async commitWorktree() {
+    const record2 = this.worktree;
+    if (!record2) return;
+    this.setActivity("committing worktree changes");
+    try {
+      const title = oneLine(this.spec.name ?? this.spec.task.split("\n")[0] ?? "", 72);
+      this.worktree = await this.deps.worktrees.commitRun(record2, this.id, title);
+    } catch (error2) {
+      this.warn(`could not commit the worktree: ${error2 instanceof Error ? error2.message : String(error2)}`);
+    }
+    if (this.worktree) {
+      this.worktree.activeJob = void 0;
+      await this.deps.worktrees.save(this.worktree).catch(() => {
+      });
+    }
+  }
+  decideOutcome() {
+    if (this.stopRequest?.kind === "timeout") return "timed_out";
+    if (this.stopRequest) return "aborted";
+    if (this.fatalError) {
+      this.error = this.fatalError;
+      return "failed";
+    }
+    if (this.report) return "succeeded";
+    if (this.lastStop?.reason === "error") {
+      this.error = this.lastStop.error ?? "the model request failed";
+      return "failed";
+    }
+    if (this.lastStop?.reason === "aborted") return "aborted";
+    if (!this.lastAssistantText) {
+      this.error = "pi finished without a report or any assistant text";
+      return "failed";
+    }
+    this.warn(`pi finished without calling ${REPORT_TOOL}; the result is its last message`);
+    return "succeeded";
+  }
+  setActivity(activity) {
+    if (this.activity === activity) return;
+    this.activity = activity;
+    this.notify();
+  }
+  pushRecent(item) {
+    this.recent.push({ at: Date.now(), ...item });
+    if (this.recent.length > RECENT_LIMIT) this.recent.splice(0, this.recent.length - RECENT_LIMIT);
+    this.notify();
+  }
+  warn(message2) {
+    this.warnings.push(message2);
+    this.pushRecent({ kind: "warning", text: message2 });
+  }
+  notify() {
+    for (const listener of [...this.listeners]) {
+      try {
+        listener();
+      } catch (error2) {
+        this.deps.log(`job ${this.id}: listener failed: ${String(error2)}`);
+      }
+    }
+  }
+  persist() {
+    const data = `${JSON.stringify(this.snapshot(), null, 2)}
+`;
+    this.persistChain = this.persistChain.then(() => writeFile2(this.paths.record, data)).catch((error2) => this.deps.log(`job ${this.id}: persist failed: ${String(error2)}`));
+    return this.persistChain;
+  }
+};
+function closeStream(stream) {
+  if (!stream || stream.closed) return Promise.resolve();
+  return new Promise((resolvePromise) => stream.end(() => resolvePromise()));
+}
+async function gitPath(cwd, flag2) {
+  const result = await git(cwd, ["rev-parse", "--path-format=absolute", flag2], { allowFail: true }).catch(
+    () => void 0
+  );
+  return result?.code === 0 ? result.stdout.trim() : void 0;
+}
+
+// src/bridge/manager.ts
+var ID_PATTERN = /^pi-[a-z0-9]{6,}$/;
+var PROVIDER_FAILURE = /usage limit|rate.?limit|quota|insufficient|expired|unauthori[sz]ed|authenticat|forbidden|\b40[13]\b|\b429\b|overloaded|not available|no api key|credential|model not found|subscription|billing/i;
+var MODEL_COOLDOWN_MS = 30 * 60 * 1e3;
+function isProviderFailure(s) {
+  return s.state === "failed" && s.toolCalls === 0 && PROVIDER_FAILURE.test(s.error ?? "");
+}
+var JobManager = class {
+  worktrees;
+  /** Called (before waiters wake) for jobs a team started; set by the TeamManager. */
+  teamHook;
+  config;
+  log;
+  jobs = /* @__PURE__ */ new Map();
+  queue = [];
+  running = /* @__PURE__ */ new Set();
+  finishListeners = /* @__PURE__ */ new Set();
+  countListeners = /* @__PURE__ */ new Set();
+  /** Models that recently failed as unavailable, with the time until they are tried again. */
+  cooldown = /* @__PURE__ */ new Map();
+  shuttingDown = false;
+  constructor(config2, log) {
+    this.config = config2;
+    this.log = log;
+    this.worktrees = new Worktrees(config2, log);
+  }
+  /** Notified after a job finished and its follow-up work (next round, team update) was started. */
+  onFinish(listener) {
+    this.finishListeners.add(listener);
+    return () => this.finishListeners.delete(listener);
+  }
+  /** Notified whenever the number of live (queued or running) jobs changes. */
+  onLiveCount(listener) {
+    this.countListeners.add(listener);
+    return () => this.countListeners.delete(listener);
+  }
+  get liveCount() {
+    return [...this.jobs.values()].filter((job) => !job.isTerminal).length;
+  }
+  async create(requested, owner) {
+    if (this.shuttingDown) throw new Error("pi-delegate is shutting down");
+    const spec = this.skipCoolingModels(requested);
+    const id = this.newId();
+    const job = new Job(id, spec, {
+      config: this.config,
+      worktrees: this.worktrees,
+      owner,
+      log: this.log,
+      onFinished: (finished) => this.onFinished(finished),
+      onSettled: (settled) => this.onSettled(settled)
+    });
+    this.jobs.set(id, job);
+    await job.init();
+    this.queue.push(job);
+    this.log(`job ${id}: created in ${spec.cwd}${spec.parentId ? ` (follow-up of ${spec.parentId})` : ""}`);
+    this.pump();
+    this.emitCount();
+    return job;
+  }
+  /** Continue a finished job's pi session with a new message, as a new job in the same conversation. */
+  async followUp(parentId, message2, options, owner) {
+    const parent = await this.find(await this.latestId(parentId));
+    if (!parent) throw new Error(`unknown job: ${parentId}`);
+    if (!TERMINAL_STATES.has(parent.state)) {
+      throw new Error(`job ${parentId} is still ${parent.state}; use pi_steer to redirect it or pi_wait for it first`);
+    }
+    if (!parent.sessionFile || !existsSync5(parent.sessionFile)) {
+      throw new Error(`job ${parentId} has no pi session to continue`);
+    }
+    const rootId = parent.spec.rootId ?? parent.id;
+    const busy = await this.activeInThread(rootId);
+    if (busy) throw new Error(`job ${busy} in the same conversation is still running; wait for it first`);
+    const spec = {
+      ...parent.spec,
+      task: message2,
+      name: parent.spec.name,
+      timeoutS: options.timeoutS ?? parent.spec.timeoutS,
+      maxTurns: options.maxTurns ?? parent.spec.maxTurns,
+      maxCostUsd: options.maxCostUsd ?? parent.spec.maxCostUsd,
+      parentId,
+      rootId,
+      resumeSession: parent.sessionFile,
+      forkSession: void 0,
+      // Keep using the model the parent actually ran with.
+      model: parent.spec.model ?? parent.model,
+      autopilot: options.autopilot,
+      team: void 0
+    };
+    if (parent.spec.team)
+      throw new Error(
+        `job ${parentId} belongs to team ${parent.spec.team.teamId}; message the member with pi_team_message`
+      );
+    const raced = [...this.jobs.values()].find((job) => job.rootId === rootId && !job.isTerminal);
+    if (raced) throw new Error(`job ${raced.id} in the same conversation is still running; wait for it first`);
+    return this.create(spec, owner);
+  }
+  get(id) {
+    return this.jobs.get(id);
+  }
+  /** The latest round of an autopilot chain starting at (or passing through) `id`. */
+  async latestId(id) {
+    let current = id;
+    for (let i = 0; i < 1e3; i++) {
+      const record2 = await this.find(current);
+      if (!record2?.next) return current;
+      current = record2.next;
+    }
+    return current;
+  }
+  /** Position in the queue (1-based), or undefined when not queued. */
+  queuePosition(job) {
+    const index = this.queue.indexOf(job);
+    return index === -1 ? void 0 : index + 1;
+  }
+  /** A live job's snapshot, or the record a previous bridge process left on disk. */
+  async find(id) {
+    const live = this.jobs.get(id);
+    if (live) return live.snapshot();
+    if (!ID_PATTERN.test(id)) return void 0;
+    return readRecord(join7(this.config.jobsDir, id, "job.json"));
+  }
+  /** Live jobs plus, optionally, recent records from disk. Newest first. */
+  async list(includeDisk, limit) {
+    const byId = /* @__PURE__ */ new Map();
+    for (const job of this.jobs.values()) byId.set(job.id, job.snapshot());
+    if (includeDisk && existsSync5(this.config.jobsDir)) {
+      const ids = (await readdir2(this.config.jobsDir)).filter((id) => ID_PATTERN.test(id) && !byId.has(id));
+      const records = await Promise.all(ids.map((id) => readRecord(join7(this.config.jobsDir, id, "job.json"))));
+      for (const record2 of records) {
+        if (!record2) continue;
+        if (!TERMINAL_STATES.has(record2.state) && !hostAlive(record2.owner?.hostPid)) {
+          record2.warnings = [...record2.warnings, "this job's bridge process ended before the job finished"];
+        }
+        byId.set(record2.id, record2);
+      }
+    }
+    return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
+  }
+  async steer(id, message2, interrupt = false) {
+    const job = this.jobs.get(id);
+    if (!job) throw new Error(await this.notHereMessage(id));
+    await job.steer(message2, interrupt);
+    return job.snapshot();
+  }
+  respond(id, requestId, answer) {
+    const job = this.jobs.get(id);
+    if (!job) throw new Error(`job ${id} is not running in this session`);
+    return { job, input: job.respond(requestId, answer) };
+  }
+  /** Abort a job (queued or running). */
+  async abort(id, reason) {
+    const job = this.jobs.get(id);
+    if (!job) return void 0;
+    const index = this.queue.indexOf(job);
+    if (index !== -1) this.queue.splice(index, 1);
+    await job.requestStop("user", reason);
+    return job.snapshot();
+  }
+  /** Apply, discard, or keep (as a branch) the worktree of a job's conversation. */
+  async merge(id, action) {
+    const record2 = await this.find(id);
+    if (!record2) throw new Error(`unknown job: ${id}`);
+    const rootId = record2.spec.rootId ?? record2.id;
+    if (record2.spec.isolation !== "worktree")
+      throw new Error(`job ${id} did not run in a worktree; its changes are already in ${record2.spec.cwd}`);
+    const busy = await this.activeInThread(rootId);
+    if (busy) throw new Error(`job ${busy} is still running in this worktree; wait for it or abort it first`);
+    const worktree = await this.worktrees.load(rootId);
+    if (!worktree) throw new Error(`the worktree of job ${rootId} was not found`);
+    if (worktree.status !== "active") throw new Error(`the worktree of job ${rootId} was already ${worktree.status}`);
+    if (!worktree.head) await this.worktrees.commitRun(worktree, record2.id, "uncommitted changes");
+    if (action === "discard") {
+      await this.worktrees.remove(worktree, false, "discarded");
+      return { record: record2, action, message: `Discarded the worktree and branch ${worktree.branch}.` };
+    }
+    if (action === "keep_branch") {
+      await this.worktrees.remove(worktree, true, "kept");
+      return {
+        record: record2,
+        action,
+        message: `Removed the worktree and kept branch ${worktree.branch}. Merge it with git (base ${worktree.base.slice(0, 10)}), or delete it with: git branch -D ${worktree.branch}`
+      };
+    }
+    const apply = await this.worktrees.apply(worktree);
+    return { record: record2, action, apply, message: apply.message };
+  }
+  /** Ids of jobs this bridge is running or queueing. */
+  liveJobIds() {
+    return new Set([...this.jobs.values()].filter((job) => !job.isTerminal).map((job) => job.id));
+  }
+  /** Stop every job quickly; used when the MCP client disconnects. */
+  async shutdown(timeoutMs = 4e3) {
+    this.shuttingDown = true;
+    this.queue.length = 0;
+    const live = [...this.jobs.values()].filter((job) => !job.isTerminal);
+    for (const job of live) job.kill();
+    await Promise.race([
+      Promise.all(live.map((job) => job.waitUntilDone(timeoutMs))),
+      new Promise((resolve4) => setTimeout(resolve4, timeoutMs))
+    ]);
+  }
+  /** Id of a running (or queued) job in the conversation, here or in another bridge process. */
+  async activeInThread(rootId) {
+    for (const job of this.jobs.values()) {
+      if (job.rootId === rootId && !job.isTerminal) return job.id;
+    }
+    const worktree = await this.worktrees.load(rootId);
+    if (worktree?.activeJob && !this.jobs.has(worktree.activeJob)) {
+      const other = await this.find(worktree.activeJob);
+      if (other && !TERMINAL_STATES.has(other.state) && hostAlive(other.owner?.hostPid)) return other.id;
+    }
+    return void 0;
+  }
+  async notHereMessage(id) {
+    const record2 = await this.find(id);
+    if (!record2) return `unknown job: ${id}`;
+    if (TERMINAL_STATES.has(record2.state))
+      return `job ${id} already finished (${record2.state}); use pi_follow_up to continue it`;
+    return `job ${id} is not running in this session`;
+  }
+  /**
+   * Mark jobs whose host process died (crash, reboot, daemon stop) as aborted,
+   * commit what their worktrees hold, and release the worktrees, so they can
+   * be continued with pi_follow_up.
+   */
+  async recoverInterrupted() {
+    if (!existsSync5(this.config.jobsDir)) return [];
+    const recovered = [];
+    for (const id of await readdir2(this.config.jobsDir)) {
+      if (!ID_PATTERN.test(id) || this.jobs.has(id)) continue;
+      const path = join7(this.config.jobsDir, id, "job.json");
+      const record2 = await readRecord(path);
+      if (!record2 || TERMINAL_STATES.has(record2.state)) continue;
+      if (record2.owner?.hostPid !== process.pid && hostAlive(record2.owner?.hostPid)) continue;
+      record2.state = "aborted";
+      record2.stopReason = "interrupted: pi-delegate stopped while the job ran (crash, reboot, or daemon exit); continue it with pi_follow_up";
+      record2.endedAt = Date.now();
+      record2.pendingInput = [];
+      record2.activity = void 0;
+      const rootId = record2.spec.rootId ?? record2.id;
+      const worktree = record2.spec.isolation === "worktree" ? await this.worktrees.load(rootId) : void 0;
+      if (worktree?.status === "active" && worktree.activeJob === id) {
+        try {
+          record2.worktree = await this.worktrees.commitRun(worktree, id, "work saved after an interruption");
+        } catch (error2) {
+          record2.warnings = [
+            ...record2.warnings,
+            `could not commit the worktree after the interruption: ${String(error2)}`
+          ];
+        }
+        worktree.activeJob = void 0;
+        await this.worktrees.save(worktree);
+      }
+      await writeFile3(path, `${JSON.stringify(record2, null, 2)}
+`);
+      recovered.push(id);
+      this.log(`job ${id}: marked interrupted`);
+    }
+    return recovered;
+  }
+  /** Whether `model` recently failed as unavailable. */
+  isCooling(model) {
+    return model !== void 0 && (this.cooldown.get(model) ?? 0) > Date.now();
+  }
+  /** Remember that a model is unavailable for a while. */
+  coolDown(model) {
+    if (model) this.cooldown.set(model, Date.now() + MODEL_COOLDOWN_MS);
+  }
+  /** Start on the first model of the list that is not cooling down. */
+  skipCoolingModels(spec) {
+    if (!spec.fallbackModels?.length || !this.isCooling(spec.model)) return spec;
+    const chain = [spec.model, ...spec.fallbackModels].filter((model) => Boolean(model));
+    const index = chain.findIndex((model) => !this.isCooling(model));
+    if (index <= 0) return spec;
+    this.log(`skipping cooling model(s) ${chain.slice(0, index).join(", ")}; using ${chain[index]}`);
+    return { ...spec, model: chain[index], fallbackModels: chain.slice(index + 1) };
+  }
+  async onFinished(job) {
+    const snapshot = job.snapshot();
+    if (!snapshot.spec.team) {
+      await appendProgress(this.config, snapshot).catch((error2) => {
+        this.log(`job ${job.id}: progress log failed: ${String(error2)}`);
+      });
+    }
+    if (isProviderFailure(snapshot)) {
+      this.coolDown(snapshot.spec.model ?? snapshot.model);
+      if (!snapshot.spec.team && snapshot.spec.fallbackModels?.length) {
+        await this.retryWithFallback(job);
+        return;
+      }
+    }
+    if (snapshot.spec.autopilot) await this.continueChain(job);
+    if (snapshot.spec.team && this.teamHook) await this.teamHook(job);
+  }
+  /** Run the same job again on the next fallback model (same worktree, same autopilot round). */
+  async retryWithFallback(job) {
+    const s = job.snapshot();
+    const [model, ...rest] = s.spec.fallbackModels ?? [];
+    const error2 = (s.error ?? "").split("\n")[0]?.slice(0, 200) ?? "";
+    try {
+      const next = await this.create(
+        {
+          ...s.spec,
+          model,
+          fallbackModels: rest,
+          parentId: s.id,
+          rootId: s.spec.rootId ?? s.id,
+          retryOf: { jobId: s.id, model: s.spec.model ?? s.model, error: error2 }
+        },
+        job.owner
+      );
+      await job.setChain(next.id, void 0);
+      this.log(
+        `job ${job.id}: ${s.spec.model ?? "model"} unavailable (${error2}); retrying as ${next.id} with ${model}`
+      );
+    } catch (failure3) {
+      await job.setChain(void 0, `could not retry with ${model}: ${String(failure3)}`);
+    }
+  }
+  /** Start the next autopilot round, or record why the chain ends. */
+  async continueChain(job) {
+    const snapshot = job.snapshot();
+    const previous = snapshot.spec.parentId ? await this.find(snapshot.spec.parentId) : void 0;
+    const decision = await decideNextRound(this.config, snapshot, previous?.spec.autopilot ? previous : void 0);
+    if (!decision) return;
+    if ("end" in decision || this.shuttingDown) {
+      const reason = "end" in decision ? decision.end : "pi-delegate is shutting down";
+      await job.setChain(void 0, reason);
+      this.log(`job ${job.id}: autopilot chain ended (${reason})`);
+      return;
+    }
+    try {
+      const next = await this.create(decision.next, job.owner);
+      await job.setChain(next.id, void 0);
+      this.log(`job ${job.id}: autopilot round ${decision.next.autopilot?.round} is ${next.id}`);
+    } catch (error2) {
+      await job.setChain(void 0, `could not start the next round: ${String(error2)}`);
+    }
+  }
+  emitCount() {
+    const live = this.liveCount;
+    for (const listener of this.countListeners) listener(live);
+  }
+  pump() {
+    while (!this.shuttingDown && this.running.size < this.config.maxConcurrent && this.queue.length > 0) {
+      const job = this.queue.shift();
+      if (!job || job.isTerminal) continue;
+      this.running.add(job);
+      void job.start();
+    }
+  }
+  onSettled(job) {
+    const index = this.queue.indexOf(job);
+    if (index !== -1) this.queue.splice(index, 1);
+    this.running.delete(job);
+    this.pump();
+    for (const listener of this.finishListeners) listener(job);
+    this.emitCount();
+  }
+  newId() {
+    for (; ; ) {
+      const id = `pi-${randomBytes(4).readUInt32BE(0).toString(36).padStart(6, "0").slice(-6)}`;
+      if (!this.jobs.has(id) && !existsSync5(join7(this.config.jobsDir, id))) return id;
+    }
+  }
+};
+async function readRecord(path) {
+  try {
+    return JSON.parse(await readFile4(path, "utf8"));
+  } catch {
+    return void 0;
+  }
+}
+
 // src/bridge/notify.ts
 import { execFile as execFile2, spawn as spawn3 } from "node:child_process";
 var Notifier = class {
@@ -26348,13 +26462,13 @@ async function checkPiVersion(piBin, scrub) {
 }
 
 // src/bridge/spec.ts
-import { existsSync as existsSync7, statSync } from "node:fs";
-import { isAbsolute as isAbsolute2, join as join8, resolve as resolve3 } from "node:path";
+import { existsSync as existsSync7, statSync as statSync2 } from "node:fs";
+import { isAbsolute as isAbsolute2, join as join9, resolve as resolve3 } from "node:path";
 
 // src/bridge/profiles.ts
 import { existsSync as existsSync6 } from "node:fs";
 import { readdir as readdir3, readFile as readFile5 } from "node:fs/promises";
-import { basename as basename2, join as join7 } from "node:path";
+import { basename as basename2, join as join8 } from "node:path";
 var NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 var KEYS = /* @__PURE__ */ new Set([
   "name",
@@ -26488,7 +26602,7 @@ async function loadProfiles(dirs) {
     const files = (await readdir3(dir)).filter((file) => file.endsWith(".md")).sort();
     const layer = [];
     for (const file of files) {
-      const path = join7(dir, file);
+      const path = join8(dir, file);
       try {
         layer.push(parseProfile(await readFile5(path, "utf8"), path, source));
       } catch (error2) {
@@ -26529,7 +26643,7 @@ function resolveCwd(input, projectDir) {
   const cwd = input ? isAbsolute2(input) ? input : resolve3(base, input) : base;
   let isDir = false;
   try {
-    isDir = statSync(cwd).isDirectory();
+    isDir = statSync2(cwd).isDirectory();
   } catch {
   }
   if (!isDir) throw new Error(`cwd is not a directory: ${cwd}`);
@@ -26542,7 +26656,7 @@ async function profilesFor(config2, cwd) {
   ];
   if (config2.projectProfiles) {
     const root = await repoRootOf(cwd) ?? cwd;
-    dirs.push({ dir: join8(root, ".pi-delegate", "profiles"), source: "project" });
+    dirs.push({ dir: join9(root, ".pi-delegate", "profiles"), source: "project" });
   }
   return loadProfiles(dirs);
 }
@@ -26617,7 +26731,7 @@ async function buildSpec(args, config2, projectDir) {
 import { randomBytes as randomBytes2 } from "node:crypto";
 import { existsSync as existsSync8 } from "node:fs";
 import { mkdir as mkdir4, readdir as readdir4, readFile as readFile6, rm as rm3, writeFile as writeFile4 } from "node:fs/promises";
-import { basename as basename3, join as join9, relative as relative3 } from "node:path";
+import { basename as basename3, join as join10, relative as relative3 } from "node:path";
 var TEAM_ID = /^team-[a-z0-9]{6,}$/;
 var MEMBER_NAME = /^[a-z][a-z0-9-]{0,23}$/;
 var DEFAULT_MEMBER_TOOLS = ["read", "bash", "edit", "write", "grep", "find", "ls"];
@@ -26688,7 +26802,7 @@ var TeamManager = class {
     const id = this.newId();
     const subdir = relative3(real(top), real(input.cwd));
     const prefix = `pi-team/${id}`;
-    const integrationPath = join9(this.config.worktreesDir, `${basename3(top)}-${id}`);
+    const integrationPath = join10(this.config.worktreesDir, `${basename3(top)}-${id}`);
     const now = Date.now();
     const team = await this.worktrees.withRepoLock(top, async () => {
       const integration = await this.worktrees.prepare({
@@ -26700,7 +26814,7 @@ var TeamManager = class {
       });
       const members2 = [];
       for (const { member, profile, tools, prompt, models } of resolved) {
-        const path = join9(this.config.worktreesDir, `${basename3(top)}-${id}-${member.name}`);
+        const path = join10(this.config.worktreesDir, `${basename3(top)}-${id}-${member.name}`);
         const branch = `${prefix}/${member.name}`;
         const prepared = await this.worktrees.prepare({
           top,
@@ -26786,7 +26900,7 @@ var TeamManager = class {
     if (live) return live;
     if (!TEAM_ID.test(id)) return void 0;
     try {
-      return JSON.parse(await readFile6(join9(this.config.teamsDir, id, "team.json"), "utf8"));
+      return JSON.parse(await readFile6(join10(this.config.teamsDir, id, "team.json"), "utf8"));
     } catch {
       return void 0;
     }
@@ -26808,7 +26922,7 @@ var TeamManager = class {
     if (live) return live;
     const stored = await this.get(id);
     if (!stored) throw new Error(`unknown team: ${id}`);
-    if (stored.owner.hostPid !== process.pid && processAlive(stored.owner.hostPid)) {
+    if (stored.owner.hostPid !== process.pid && hostAlive(stored.owner.hostPid)) {
       throw new Error(`team ${id} is run by another pi-delegate process (pid ${stored.owner.hostPid})`);
     }
     this.teams.set(id, stored);
@@ -26978,7 +27092,8 @@ var TeamManager = class {
   async recoverInterrupted() {
     const recovered = [];
     for (const team of await this.list()) {
-      if (team.status !== "active" || this.teams.has(team.id) || processAlive(team.owner.hostPid)) continue;
+      if (team.status !== "active" || this.teams.has(team.id)) continue;
+      if (team.owner.hostPid !== process.pid && hostAlive(team.owner.hostPid)) continue;
       for (const member of team.members) {
         if (member.currentTask) {
           const task = team.tasks.find((t) => t.id === member.currentTask);
@@ -26998,8 +27113,8 @@ var TeamManager = class {
       team.status = "paused";
       team.statusReason = "pi-delegate stopped while the team was working (crash, reboot, or daemon exit); resume it with pi_team_resume";
       team.updatedAt = Date.now();
-      await mkdir4(join9(this.config.teamsDir, team.id), { recursive: true });
-      await writeFile4(join9(this.config.teamsDir, team.id, "team.json"), `${JSON.stringify(team, null, 2)}
+      await mkdir4(join10(this.config.teamsDir, team.id), { recursive: true });
+      await writeFile4(join10(this.config.teamsDir, team.id, "team.json"), `${JSON.stringify(team, null, 2)}
 `);
       recovered.push(team.id);
     }
@@ -27115,7 +27230,7 @@ var TeamManager = class {
     const common = await gitPathOf(member.worktree, "--git-common-dir");
     const spec = {
       task: task ? taskPrompt(team, member, task, conflicts, inbox) : messagePrompt(team, member, inbox),
-      cwd: join9(member.worktree, team.subdir),
+      cwd: join10(member.worktree, team.subdir),
       name: `${team.name ?? team.id} \xB7 ${member.name}${task ? ` \xB7 ${task.id}` : " \xB7 messages"}`,
       profile: member.profile,
       model: member.model,
@@ -27134,9 +27249,9 @@ var TeamManager = class {
         writeRoots: member.writable ? [member.worktree] : [],
         extraWritable: member.writable ? [
           gitDir,
-          common && join9(common, "objects"),
-          common && join9(common, "refs", "heads", "pi-team", team.id),
-          common && join9(common, "logs", "refs", "heads", "pi-team", team.id)
+          common && join10(common, "objects"),
+          common && join10(common, "refs", "heads", "pi-team", team.id),
+          common && join10(common, "logs", "refs", "heads", "pi-team", team.id)
         ].filter((path) => Boolean(path)) : [],
         socket: this.socketPath,
         token: member.token
@@ -27394,10 +27509,10 @@ var TeamManager = class {
   persist(team) {
     const data = `${JSON.stringify(team, null, 2)}
 `;
-    const dir = join9(this.config.teamsDir, team.id);
+    const dir = join10(this.config.teamsDir, team.id);
     const chain = (this.persistChains.get(team.id) ?? Promise.resolve()).then(async () => {
       await mkdir4(dir, { recursive: true });
-      await writeFile4(join9(dir, "team.json"), data);
+      await writeFile4(join10(dir, "team.json"), data);
     }).catch((error2) => this.log(`team ${team.id}: persist failed: ${String(error2)}`));
     this.persistChains.set(team.id, chain);
     return chain;
@@ -27405,7 +27520,7 @@ var TeamManager = class {
   newId() {
     for (; ; ) {
       const id = `team-${randomBytes2(4).readUInt32BE(0).toString(36).padStart(6, "0").slice(-6)}`;
-      if (!this.teams.has(id) && !existsSync8(join9(this.config.teamsDir, id))) return id;
+      if (!this.teams.has(id) && !existsSync8(join10(this.config.teamsDir, id))) return id;
     }
   }
 };
@@ -28233,14 +28348,14 @@ var SocketClient = class _SocketClient {
 function ensureToken(path) {
   for (let attempt = 0; attempt < 50; attempt++) {
     if (existsSync10(path)) {
-      const token2 = readFileSync(path, "utf8").trim();
+      const token2 = readFileSync3(path, "utf8").trim();
       if (token2) return token2;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
       continue;
     }
     const token = randomBytes3(24).toString("base64url");
     try {
-      writeFileSync(path, `${token}
+      writeFileSync2(path, `${token}
 `, { mode: 384, flag: "wx" });
       return token;
     } catch (error2) {
@@ -28251,8 +28366,8 @@ function ensureToken(path) {
 }
 async function runDaemon(version2) {
   const config2 = loadConfig();
-  mkdirSync(config2.home, { recursive: true });
-  const logFile = join10(config2.home, "daemon.log");
+  mkdirSync2(config2.home, { recursive: true });
+  const logFile = join11(config2.home, "daemon.log");
   const log = (message2) => {
     try {
       appendFileSync(logFile, `${(/* @__PURE__ */ new Date()).toISOString()} [daemon ${process.pid}] ${message2}
@@ -28260,24 +28375,10 @@ async function runDaemon(version2) {
     } catch {
     }
   };
-  const lockDir = join10(config2.home, "daemon.lock");
-  for (; ; ) {
-    try {
-      mkdirSync(lockDir);
-      writeFileSync(join10(lockDir, "pid"), `${process.pid}
-`);
-      break;
-    } catch (error2) {
-      if (error2.code !== "EEXIST") throw error2;
-      let owner = 0;
-      try {
-        owner = Number(readFileSync(join10(lockDir, "pid"), "utf8").trim());
-      } catch {
-      }
-      if (owner && processAlive(owner)) return;
-      if (!owner) await new Promise((resolve4) => setTimeout(resolve4, 200));
-      rmSync(lockDir, { recursive: true, force: true });
-    }
+  const holder = await acquireDaemonLock(config2.home, log);
+  if (holder !== void 0) {
+    log(`not needed: daemon ${holder} already serves this home`);
+    return;
   }
   const token = ensureToken(config2.tokenPath);
   const fingerprint = configFingerprint(process.env);
@@ -28296,7 +28397,7 @@ async function runDaemon(version2) {
       unlinkSync2(config2.socketPath);
     } catch {
     }
-    rmSync(lockDir, { recursive: true, force: true });
+    releaseDaemonLock(config2.home);
     process.exit(code);
   };
   const busy = () => service.busy || service.teams.activeCount > 0;
@@ -28365,7 +28466,7 @@ async function runDaemon(version2) {
 }
 
 // src/bridge/client.ts
-var sleep = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
+var sleep2 = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
 var DaemonClient = class {
   config;
   version;
@@ -28411,7 +28512,7 @@ ${result.content[0].text}` };
         await client.request("shutdown", {}).catch(() => {
         });
         client.close();
-        for (let i = 0; i < 50 && existsSync11(this.config.socketPath); i++) await sleep(100);
+        for (let i = 0; i < 50 && existsSync11(this.config.socketPath); i++) await sleep2(100);
         ({ client, hello } = await this.open(token));
       } else {
         this.note = `the pi-delegate daemon (pid ${hello.pid}) runs ${what} and has active work; it keeps serving until that work is done, then restarts with your version and settings.`;
@@ -28431,12 +28532,12 @@ ${result.content[0].text}` };
     } catch {
       this.spawnDaemon();
       for (let i = 0; i < 100 && !client; i++) {
-        await sleep(100);
+        await sleep2(100);
         client = await SocketClient.connect(this.config.socketPath, 1e3).catch(() => void 0);
       }
       if (!client) {
         throw new Error(
-          `could not start the pi-delegate daemon (see ${join11(this.config.home, "daemon.log")}); set PI_DELEGATE_DAEMON=0 to run jobs inside the bridge instead`
+          `could not start the pi-delegate daemon (see ${join12(this.config.home, "daemon.log")}); set PI_DELEGATE_DAEMON=0 to run jobs inside the bridge instead`
         );
       }
     }
@@ -28452,12 +28553,12 @@ ${result.content[0].text}` };
     return { client, hello };
   }
   spawnDaemon() {
-    mkdirSync2(this.config.home, { recursive: true });
-    const out = openSync(join11(this.config.home, "daemon.log"), "a");
+    mkdirSync3(this.config.home, { recursive: true });
+    const out = openSync(join12(this.config.home, "daemon.log"), "a");
     const env = Object.fromEntries(
       Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE_") && key !== "CLAUDECODE")
     );
-    const child = spawn4(process.execPath, [fileURLToPath2(import.meta.url), "--daemon"], {
+    const child = spawn4(process.execPath, [fileURLToPath2(import.meta.url), ...daemonArgs(this.config.home)], {
       detached: true,
       stdio: ["ignore", out, out],
       env,
@@ -28764,10 +28865,10 @@ function progressSender(extra) {
 }
 async function runBridge() {
   const config2 = loadConfig();
-  mkdirSync3(config2.home, { recursive: true });
+  mkdirSync4(config2.home, { recursive: true });
   const log = (message2) => {
     try {
-      appendFileSync2(join12(config2.home, "bridge.log"), `${(/* @__PURE__ */ new Date()).toISOString()} [${process.pid}] ${message2}
+      appendFileSync2(join13(config2.home, "bridge.log"), `${(/* @__PURE__ */ new Date()).toISOString()} [${process.pid}] ${message2}
 `);
     } catch {
     }
@@ -28793,8 +28894,8 @@ async function runBridge() {
     };
     cleanup2 = async () => client.close();
   } else {
-    const preferred = join12(config2.home, `bridge-${process.pid}.sock`);
-    const socketPath = Buffer.byteLength(preferred) < 100 ? preferred : join12(tmpdir3(), `pi-delegate-${process.pid}.sock`);
+    const preferred = join13(config2.home, `bridge-${process.pid}.sock`);
+    const socketPath = Buffer.byteLength(preferred) < 100 ? preferred : join13(tmpdir3(), `pi-delegate-${process.pid}.sock`);
     const service = new Service(config2, log, socketPath);
     await service.start();
     const server2 = await serveSocket(socketPath, async (method, params) => {

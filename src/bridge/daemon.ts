@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configFingerprint, loadConfig } from "./config.ts";
-import { processAlive } from "./manager.ts";
+import { acquireDaemonLock, releaseDaemonLock } from "./lock.ts";
 import { type CallContext, Service } from "./service.ts";
 import { serveSocket } from "./socket.ts";
 
@@ -48,25 +48,10 @@ export async function runDaemon(version: string): Promise<void> {
     }
   };
 
-  // One daemon per home: a lock directory holding the owner's pid.
-  const lockDir = join(config.home, "daemon.lock");
-  for (;;) {
-    try {
-      mkdirSync(lockDir);
-      writeFileSync(join(lockDir, "pid"), `${process.pid}\n`);
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      let owner = 0;
-      try {
-        owner = Number(readFileSync(join(lockDir, "pid"), "utf8").trim());
-      } catch {
-        // being created
-      }
-      if (owner && processAlive(owner)) return; // another daemon runs; nothing to do
-      if (!owner) await new Promise((resolve) => setTimeout(resolve, 200));
-      rmSync(lockDir, { recursive: true, force: true });
-    }
+  const holder = await acquireDaemonLock(config.home, log);
+  if (holder !== undefined) {
+    log(`not needed: daemon ${holder} already serves this home`);
+    return;
   }
 
   const token = ensureToken(config.tokenPath);
@@ -88,7 +73,7 @@ export async function runDaemon(version: string): Promise<void> {
     } catch {
       // already gone
     }
-    rmSync(lockDir, { recursive: true, force: true });
+    releaseDaemonLock(config.home);
     process.exit(code);
   };
 
