@@ -239,6 +239,128 @@ describe("teams", () => {
     }
   });
 
+  /** Two members write different versions of shared.txt at once; the slower one gets the conflict back. */
+  async function conflictTeam(env, prepare = () => {}) {
+    const { env: base, logFile } = setup({ FAKE_CONFLICT_DELAY_MS: "300", ...env });
+    const bridge = await startBridge({ env: base });
+    const cwd = repo();
+    prepare(cwd);
+    const created = await bridge.call("pi_team_create", {
+      goal: "Both edit one file",
+      cwd,
+      members: [
+        { name: "alice", profile: "worker" },
+        { name: "bob", profile: "worker" },
+      ],
+      tasks: [
+        { title: "Alice's version [scenario:team-conflict:shared.txt]", assignee: "alice" },
+        { title: "Bob's version [scenario:team-conflict:shared.txt]", assignee: "bob" },
+      ],
+    });
+    return { bridge, cwd, logFile, id: teamIdFrom(created.text) };
+  }
+
+  for (const mode of ["ignore", "commit-markers"]) {
+    test(`conflict markers never reach the team branch (member: ${mode})`, async () => {
+      const { bridge, cwd, id, logFile } = await conflictTeam({ FAKE_CONFLICT_MODE: mode });
+      try {
+        await waitFor(bridge, id, (text) => /status: stalled/.test(text));
+        const team = teamRecord(bridge, id);
+        const blocked = team.tasks.find((task) => task.status === "blocked");
+        const done = team.tasks.find((task) => task.status === "done");
+        assert.ok(blocked && done, JSON.stringify(team.tasks));
+        assert.equal(blocked.attempts, 3);
+        assert.match(blocked.notes.at(-1).text, /unresolved merge conflicts in shared\.txt/);
+        const prompts = promptsFor(logFile, blocked.id);
+        assert.equal(prompts.length, 3);
+        for (const prompt of prompts.slice(1))
+          assert.match(prompt.message, /merge conflicts with the latest team branch in: shared\.txt/);
+
+        // The member's next task does not inherit the conflict.
+        await bridge.call("pi_team_tasks", {
+          team_id: id,
+          add: [{ title: "Unrelated [scenario:team-edit:other.txt]", assignee: blocked.owner }],
+        });
+        await waitFor(bridge, id, (text) => /T3 done/.test(text));
+        assert.equal(teamRecord(bridge, id).tasks[2].attempts, 0);
+        assert.doesNotMatch(promptsFor(logFile, "T3")[0].message, /merge conflicts with/);
+
+        await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
+        assert.equal(readFileSync(join(cwd, "shared.txt"), "utf8"), `version of ${done.owner}\n`);
+        assert.ok(existsSync(join(cwd, "other.txt")));
+      } finally {
+        await bridge.close();
+      }
+    });
+  }
+
+  test("a conflict without markers (deleted by one, changed by the other) needs a decision too", async () => {
+    const env = { FAKE_CONFLICT_MODE: "ignore", FAKE_CONFLICT_DELETER: "alice" };
+    const { bridge, cwd, id } = await conflictTeam(env, (dir) => {
+      writeFileSync(join(dir, "shared.txt"), "original\n");
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "shared");
+    });
+    try {
+      await waitFor(bridge, id, (text) => /status: stalled/.test(text));
+      const { tasks } = teamRecord(bridge, id);
+      assert.match(tasks.find((task) => task.status === "blocked").notes.at(-1).text, /unresolved .* shared\.txt/);
+      await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
+      const text = existsSync(join(cwd, "shared.txt")) ? readFileSync(join(cwd, "shared.txt"), "utf8") : undefined;
+      const winner = tasks.find((task) => task.status === "done").owner;
+      assert.equal(text, winner === "alice" ? undefined : "version of bob\n");
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("a conflict that an attempt left behind by failing is handed back again", async () => {
+    const { bridge, cwd, id, logFile } = await conflictTeam({ FAKE_CONFLICT_MODE: "fail-first" });
+    try {
+      await waitFor(bridge, id, (text) => /· completed ·/.test(text));
+      const task = teamRecord(bridge, id).tasks.find((t) => t.attempts > 0);
+      assert.equal(task.attempts, 2, "the conflict and the failure");
+      const last = promptsFor(logFile, task.id)[2].message;
+      assert.match(last, /attempt 2 failed/);
+      assert.match(last, /merge conflicts with the latest team branch in: shared\.txt/);
+      await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
+      assert.equal(readFileSync(join(cwd, "shared.txt"), "utf8"), `resolved by ${task.owner}\n`);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("a conflict resolved with the member's own version need not be committed by the member", async () => {
+    const { bridge, cwd, id } = await conflictTeam({ FAKE_CONFLICT_MODE: "own-version" });
+    try {
+      await waitFor(bridge, id, (text) => /· completed ·/.test(text));
+      const task = teamRecord(bridge, id).tasks.find((t) => t.attempts > 0);
+      assert.equal(task.attempts, 1);
+      await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
+      assert.equal(readFileSync(join(cwd, "shared.txt"), "utf8"), `version of ${task.owner}\n`);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("files that contain conflict markers on purpose are no conflict", async () => {
+    const example = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n";
+    const { bridge, cwd, id } = await conflictTeam({ FAKE_CONFLICT_SUFFIX: example }, (dir) => {
+      writeFileSync(join(dir, "guide.md"), example);
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", "guide");
+    });
+    try {
+      await waitFor(bridge, id, (text) => /· completed ·/.test(text));
+      const task = teamRecord(bridge, id).tasks.find((t) => t.attempts > 0);
+      assert.equal(task.attempts, 1);
+      await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
+      assert.equal(readFileSync(join(cwd, "shared.txt"), "utf8"), `resolved by ${task.owner}\n${example}`);
+    } finally {
+      await bridge.close();
+    }
+  });
+
   test("stop, resume, keep_branch, and member tokens", async () => {
     const { env } = setup();
     const bridge = await startBridge({ env });

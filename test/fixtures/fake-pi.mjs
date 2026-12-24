@@ -212,18 +212,35 @@ async function run(task) {
       return;
     }
     case "team-conflict": {
-      const { writeFileSync } = await import("node:fs");
+      const { unlinkSync, writeFileSync } = await import("node:fs");
       const file = param ?? "shared.txt";
-      if (task.includes("merge conflicts with the latest team branch")) {
+      const suffix = process.env.FAKE_CONFLICT_SUFFIX ?? "";
+      const mode = process.env.FAKE_CONFLICT_MODE ?? "resolve";
+      if (!task.includes("merge conflicts with the latest team branch")) {
+        await new Promise((resolve) => setTimeout(resolve, Number(process.env.FAKE_CONFLICT_DELAY_MS ?? 0)));
+        if (process.env.PI_DELEGATE_MEMBER === process.env.FAKE_CONFLICT_DELETER) unlinkSync(file);
+        else writeFileSync(file, `version of ${process.env.PI_DELEGATE_MEMBER}\n${suffix}`);
+        report("done", `wrote ${file}`);
+      } else if (mode === "ignore") {
+        // Leaves the conflict as it is.
+        report("done", "did not look at the conflict");
+      } else if (mode === "commit-markers") {
+        await gitIn("add", file);
+        await gitIn("commit", "-q", "--allow-empty", "-m", "merge");
+        report("done", "committed the file with its markers");
+      } else if (mode === "fail-first" && !task.includes("attempt 2 failed")) {
+        tool("call-tc", "read", { path: file });
+        assistant([], "error", { errorMessage: "something broke" });
+      } else if (mode === "own-version") {
+        // Resolved, but neither added nor committed; the file is as before the merge.
+        writeFileSync(file, `version of ${process.env.PI_DELEGATE_MEMBER}\n${suffix}`);
+        report("done", "kept my version");
+      } else {
         // Resolve by keeping both versions.
-        writeFileSync(file, `resolved by ${process.env.PI_DELEGATE_MEMBER}\n`);
+        writeFileSync(file, `resolved by ${process.env.PI_DELEGATE_MEMBER}\n${suffix}`);
         await gitIn("add", file);
         await gitIn("commit", "-q", "--no-edit");
         report("done", `resolved the conflict in ${file}`);
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, Number(process.env.FAKE_CONFLICT_DELAY_MS ?? 0)));
-        writeFileSync(file, `version of ${process.env.PI_DELEGATE_MEMBER}\n`);
-        report("done", `wrote ${file}`);
       }
       settle();
       return;

@@ -23686,7 +23686,7 @@ function configFingerprint(env = process.env) {
 
 // src/bridge/daemon.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { appendFileSync, existsSync as existsSync10, mkdirSync as mkdirSync2, readFileSync as readFileSync3, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { appendFileSync, existsSync as existsSync10, mkdirSync as mkdirSync2, readFileSync as readFileSync4, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { join as join11 } from "node:path";
 
 // src/bridge/lock.ts
@@ -26770,7 +26770,7 @@ async function buildSpec(args, config2, projectDir) {
 
 // src/bridge/team.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { existsSync as existsSync8, lstatSync as lstatSync2 } from "node:fs";
+import { existsSync as existsSync8, lstatSync as lstatSync2, readFileSync as readFileSync3 } from "node:fs";
 import { mkdir as mkdir4, readdir as readdir4, readFile as readFile6, rm as rm3, writeFile as writeFile4 } from "node:fs/promises";
 import { basename as basename3, join as join10, relative as relative3 } from "node:path";
 var TEAM_ID = /^team-[a-z0-9]{6,}$/;
@@ -27382,17 +27382,66 @@ var TeamManager = class {
       }
       const previous = team.tasks.find((t) => t.id === member.unmerged?.task);
       if (previous && !belongsTo(member, previous)) await this.setAside(team, member);
+      const otherTask = task !== void 0 && member.unmerged !== void 0 && member.unmerged.task !== task.id;
+      const open2 = await this.openConflicts(member);
+      if (open2.length > 0) {
+        if (!otherTask) return open2;
+        await this.setAside(team, member);
+      }
+      member.conflict = void 0;
       await this.commitMember(team, member, "work in progress");
-      const merged = await git(member.worktree, ["merge", "--quiet", "--no-edit", team.branch], { allowFail: true });
-      let conflicts = [];
-      if (merged.code !== 0) {
-        conflicts = await unmergedFiles(member.worktree);
-        if (conflicts.length === 0) await git(member.worktree, ["merge", "--abort"], { allowFail: true });
+      let conflicts = await this.mergeTeamBranch(team, member);
+      if (conflicts.length > 0 && (otherTask || !task)) {
+        await git(member.worktree, ["merge", "--abort"], { allowFail: true });
+        member.conflict = void 0;
+        if (!task) return [];
+        await this.setAside(team, member);
+        conflicts = await this.mergeTeamBranch(team, member);
       }
       if (task && member.unmerged?.task !== task.id)
         member.unmerged = { task: task.id, base: await gitText(member.worktree, ["rev-parse", "HEAD"]) };
       return conflicts;
     });
+  }
+  /** Merge the team branch into the member's; conflicts stay in the worktree, for the member to resolve. */
+  async mergeTeamBranch(team, member) {
+    const merged = await git(member.worktree, ["merge", "--quiet", "--no-edit", team.branch], { allowFail: true });
+    if (merged.code === 0) return [];
+    const paths = await unmergedFiles(member.worktree);
+    if (paths.length === 0) {
+      await git(member.worktree, ["merge", "--abort"], { allowFail: true });
+      return [];
+    }
+    const files = paths.map((path) => ({
+      path,
+      markers: markerLines(readText(join10(member.worktree, path))).length > 0
+    }));
+    member.conflict = { ours: await gitText(member.worktree, ["rev-parse", "HEAD"]), theirs: team.head, files };
+    return paths;
+  }
+  /**
+   * Files whose merge conflict the member has not resolved: conflict markers
+   * are left in a file that was in conflict, even if it was committed that
+   * way, or git still lists a conflict that shows no markers (a binary file,
+   * or one side deleted it), so only git add or git rm can tell.
+   */
+  async openConflicts(member) {
+    const { conflict } = member;
+    const unmerged = new Set(await unmergedFiles(member.worktree));
+    const open2 = [];
+    for (const path of /* @__PURE__ */ new Set([...conflict?.files.map((file) => file.path) ?? [], ...unmerged])) {
+      let markers = markerLines(readText(join10(member.worktree, path)));
+      if (markers.length > 0 && conflict) {
+        for (const side of [conflict.ours, conflict.theirs]) {
+          const before = await git(member.worktree, ["show", `${side}:${path}`], { allowFail: true });
+          const own2 = new Set(before.code === 0 ? markerLines(before.stdout) : []);
+          markers = markers.filter((line) => !own2.has(line));
+        }
+      }
+      const hadMarkers = conflict?.files.some((file) => file.path === path && file.markers) ?? false;
+      if (markers.length > 0 || unmerged.has(path) && !hadMarkers) open2.push(path);
+    }
+    return open2;
   }
   /**
    * Take a task's unmerged work out of the member's worktree, so it does not
@@ -27407,6 +27456,7 @@ var TeamManager = class {
     const changed = (await git(member.worktree, ["diff", "--quiet", base, commit], { allowFail: true })).code !== 0;
     await git(member.worktree, ["reset", "--quiet", "--hard", base]);
     member.unmerged = void 0;
+    member.conflict = void 0;
     if (!changed) return;
     const text2 = `unfinished changes in ${member.name}'s worktree were set aside as commit ${commit.slice(0, 12)}; they are not in the team branch`;
     team.tasks.find((t) => t.id === taskId)?.notes.push({ at: Date.now(), by: "pi-delegate", text: text2 });
@@ -27415,13 +27465,20 @@ var TeamManager = class {
   async commitMember(team, member, message2) {
     await git(member.worktree, ["add", "-A"]);
     const staged = await git(member.worktree, ["diff", "--cached", "--quiet"], { allowFail: true });
-    if (staged.code === 0) return false;
+    const merging = await git(member.worktree, ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"], { allowFail: true });
+    if (staged.code === 0 && merging.code !== 0) return false;
     await git(member.worktree, ["commit", "--quiet", "--no-verify", "-m", `${team.id} ${member.name}: ${message2}`]);
     return true;
   }
-  /** Merge the member's branch into the integration branch. Returns conflicting files, or [] on success. */
+  /**
+   * Merge the member's branch into the integration branch. Returns conflicting
+   * files, or [] on success; `unresolved` when the member left them behind.
+   */
   async integrate(team, member, task) {
     return this.worktrees.withRepoLock(team.repoRoot, async () => {
+      const open2 = await this.openConflicts(member);
+      if (open2.length > 0) return { conflicts: open2, files: [], unresolved: true };
+      member.conflict = void 0;
       await this.commitMember(team, member, `${task.id} ${oneLine2(task.title, 60)}`);
       const before = team.head;
       const merged = await git(
@@ -27487,9 +27544,10 @@ var TeamManager = class {
       const report = s.report;
       let conflicts = [];
       let files = [];
+      let unresolved;
       if (member.writable && s.state === "succeeded") {
         try {
-          ({ conflicts, files } = await this.integrate(team, member, task));
+          ({ conflicts, files, unresolved } = await this.integrate(team, member, task));
           if (conflicts.length === 0) member.unmerged = void 0;
         } catch (error2) {
           conflicts = [`(${String(error2)})`];
@@ -27514,7 +27572,7 @@ var TeamManager = class {
       };
       if (outcome === "pending") {
         task.attempts += 1;
-        const why = failed ? `attempt ${task.attempts} ${s.state}${s.stopReason ? ` (${s.stopReason})` : s.error ? ` (${oneLine2(s.error, 160)})` : ""}` : conflicts.length > 0 ? `merging into the team branch conflicted in ${conflicts.join(", ")}; resolve on the next attempt` : `attempt ${task.attempts} partial${report?.next_steps?.length ? `; next: ${report.next_steps.join("; ")}` : ""}`;
+        const why = failed ? `attempt ${task.attempts} ${s.state}${s.stopReason ? ` (${s.stopReason})` : s.error ? ` (${oneLine2(s.error, 160)})` : ""}` : conflicts.length > 0 ? unresolved ? `unresolved merge conflicts in ${conflicts.join(", ")}; nothing was merged into the team branch` : `merging into the team branch conflicted in ${conflicts.join(", ")}; resolve on the next attempt` : `attempt ${task.attempts} partial${report?.next_steps?.length ? `; next: ${report.next_steps.join("; ")}` : ""}`;
         task.notes.push({ at: Date.now(), by: "pi-delegate", text: why });
         task.status = task.attempts >= team.settings.maxAttempts ? "blocked" : "pending";
         if (task.status === "blocked") this.attention(team, `${task.id} is blocked after ${task.attempts} attempts`);
@@ -27674,6 +27732,16 @@ var TeamManager = class {
 function isWorkingOn(member, task) {
   return task.status === "in_progress" && task.owner === member.name;
 }
+function markerLines(text2) {
+  return text2.split(/\r?\n/).filter((line) => /^(<{7,}|>{7,})( |$)/.test(line));
+}
+function readText(path) {
+  try {
+    return readFileSync3(path, "utf8");
+  } catch {
+    return "";
+  }
+}
 function belongsTo(member, task) {
   const forOthers = task.assignee !== void 0 && task.assignee !== member.name && task.assignee !== member.profile;
   return task.status !== "cancelled" && task.owner === member.name && !forOthers;
@@ -27722,7 +27790,7 @@ function taskPrompt(team, member, task, conflicts, inbox) {
   if (conflicts.length) {
     lines.push(
       "",
-      `\u26A0 Your worktree has merge conflicts with the latest team branch in: ${conflicts.join(", ")}. Resolve them first: edit the files, then git add and git commit. Then do the task.`
+      `\u26A0 Your worktree has merge conflicts with the latest team branch in: ${conflicts.join(", ")}. Resolve them first: edit the files until no conflict markers (<<<<<<<, =======, >>>>>>>) are left, then git add and git commit. Then do the task.`
     );
   }
   if (inbox.length) lines.push("", "Messages for you:", ...inbox.map((text2) => `- ${text2}`));
@@ -28502,7 +28570,7 @@ var SocketClient = class _SocketClient {
 function ensureToken(path) {
   for (let attempt = 0; attempt < 50; attempt++) {
     if (existsSync10(path)) {
-      const token2 = readFileSync3(path, "utf8").trim();
+      const token2 = readFileSync4(path, "utf8").trim();
       if (token2) return token2;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
       continue;

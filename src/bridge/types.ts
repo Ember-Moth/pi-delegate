@@ -276,6 +276,12 @@ export interface TeamMember {
    * branch, and the member's commit from before that work.
    */
   unmerged?: { task: string; base: string };
+  /**
+   * The merge of the team branch (`theirs`) into the member's (`ours`) that
+   * left conflicts for the member to resolve, until they are known to be
+   * resolved. `markers`: git wrote conflict markers into the file.
+   */
+  conflict?: { ours: string; theirs: string; files: Array<{ path: string; markers: boolean }> };
 }
 
 export interface TeamMessage {
