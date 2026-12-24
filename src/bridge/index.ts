@@ -12,7 +12,7 @@ import { type CallContext, Service } from "./service.ts";
 import { serveSocket } from "./socket.ts";
 import { TOOLS } from "./tools.ts";
 
-const VERSION = "0.6.0";
+const VERSION = "0.6.1";
 
 type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>;
 type Dispatch = (

@@ -29097,7 +29097,7 @@ var TOOLS = [
 ];
 
 // src/bridge/index.ts
-var VERSION = "0.6.0";
+var VERSION = "0.6.1";
 var INSTRUCTIONS = [
   "pi-delegate runs tasks on pi sub-agents: separate coding agents with their own context window and model, in a background daemon that keeps running when Claude Code closes.",
   "Single jobs: pi_run \u2192 pi_wait (returns when done or pi asks; answer with pi_respond) \u2192 read the structured report \u2192 pi_follow_up to continue. For long tasks set max_rounds (autopilot).",

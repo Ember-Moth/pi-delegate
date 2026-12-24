@@ -1,6 +1,6 @@
 {
   "name": "pi-delegate",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "description": "Claude Code plugin: delegate tasks to pi (earendil-works) sub-agents over RPC",
   "license": "MIT",
