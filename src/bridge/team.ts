@@ -11,6 +11,7 @@ import { profilesFor } from "./spec.ts";
 import {
   canWrite,
   type JobOwner,
+  type JobSnapshot,
   type JobSpec,
   type TaskStatus,
   type TeamMember,
@@ -101,6 +102,8 @@ export class TeamManager {
   private readonly deadlineTimers = new Map<string, NodeJS.Timeout>();
   private readonly attentionListeners = new Set<(team: TeamRecord, reason: string) => void>();
   private readonly persistChains = new Map<string, Promise<void>>();
+  /** Members whose next round is being prepared: claimed for it, but without a job yet. */
+  private readonly starting = new Map<TeamMember, Promise<void>>();
 
   constructor(config: BridgeConfig, log: (message: string) => void, manager: JobManager, socketPath: string) {
     this.config = config;
@@ -291,6 +294,9 @@ export class TeamManager {
     if (stored.owner.hostPid !== process.pid && hostAlive(stored.owner.hostPid)) {
       throw new Error(`team ${id} is run by another pi-delegate process (pid ${stored.owner.hostPid})`);
     }
+    // Another call may have loaded it meanwhile; two copies would each start members.
+    const raced = this.teams.get(id);
+    if (raced) return raced;
     this.teams.set(id, stored);
     return stored;
   }
@@ -369,10 +375,12 @@ export class TeamManager {
     clearTimeout(this.deadlineTimers.get(team.id));
     if (now) {
       for (const member of team.members) {
+        // A round being prepared gives up, because the team is no longer active.
+        await this.starting.get(member)?.catch(() => {});
         if (member.currentJob) await this.manager.abort(member.currentJob, `team stopped: ${reason}`);
       }
     }
-    for (const member of team.members) if (!member.currentJob) member.status = "stopped";
+    for (const member of team.members) if (!this.isBusy(member)) member.status = "stopped";
     await this.persist(team);
     this.attention(team, `stopped: ${reason}`);
     return team;
@@ -384,7 +392,7 @@ export class TeamManager {
     team.owner = owner;
     if (extraTimeS) team.settings.deadline = Math.max(team.settings.deadline, Date.now()) + extraTimeS * 1000;
     if (Date.now() >= team.settings.deadline) throw new Error(`team ${id} is past its time limit; pass extra_time_s`);
-    for (const member of team.members) if (!member.currentJob) member.status = "idle";
+    for (const member of team.members) if (!this.isBusy(member)) member.status = "idle";
     this.setStatus(team, "active", "resumed by the lead");
     this.armDeadline(team);
     await this.persist(team);
@@ -396,7 +404,7 @@ export class TeamManager {
   async merge(id: string, action: "apply" | "keep_branch" | "discard"): Promise<TeamMergeOutcome> {
     const team = await this.mutable(id);
     if (team.merged) throw new Error(`team ${id} was already ${team.merged}`);
-    const working = team.members.filter((m) => m.currentJob);
+    const working = team.members.filter((m) => this.isBusy(m));
     if (working.length > 0) {
       throw new Error(`members are still working (${working.map((m) => m.name).join(", ")}); stop the team or wait`);
     }
@@ -561,6 +569,11 @@ export class TeamManager {
   // ---------------------------------------------------------------------------
   // Scheduling
 
+  /**
+   * Give idle members their next round, and notice when the team is done or
+   * stalled. Runs concurrently with itself (every change calls it): members
+   * and tasks are claimed before anything asynchronous happens.
+   */
   private async schedule(team: TeamRecord): Promise<void> {
     if (team.status !== "active") return;
     if (Date.now() >= team.settings.deadline) {
@@ -572,15 +585,15 @@ export class TeamManager {
       return;
     }
     for (const member of team.members) {
-      if (member.currentJob || member.status === "stopped") continue;
+      if (this.isBusy(member) || member.status === "stopped") continue;
       const task = this.pickTask(team, member);
       if (task) await this.startRound(team, member, task);
       else if (member.inbox.length > 0 && member.inbox.some((text) => text.startsWith("[wake]"))) {
         await this.startRound(team, member, undefined);
       }
+      if (team.status !== "active") return; // stopped while the round was prepared
     }
-    const working = team.members.some((m) => m.currentJob);
-    if (working) return;
+    if (team.members.some((m) => this.isBusy(m))) return;
     const open = team.tasks.filter((t) => t.status !== "done" && t.status !== "cancelled");
     if (team.tasks.length > 0 && open.length === 0) {
       this.setStatus(team, "completed", "all tasks are done");
@@ -614,20 +627,58 @@ export class TeamManager {
     );
   }
 
-  private async startRound(team: TeamRecord, member: TeamMember, task: TeamTask | undefined): Promise<void> {
+  /** Whether a member has a job, or a round that is being prepared. */
+  private isBusy(member: TeamMember): boolean {
+    return member.currentJob !== undefined || this.starting.has(member);
+  }
+
+  /** Claim the member and the task at once, then prepare and start the round. */
+  private startRound(team: TeamRecord, member: TeamMember, task: TeamTask | undefined): Promise<void> {
+    const previousOwner = task?.owner;
+    member.status = "working";
+    member.currentTask = task?.id;
+    if (task) {
+      task.status = "in_progress";
+      task.owner = member.name;
+      task.updatedAt = Date.now();
+    }
+    const round = (async () => {
+      let started = false;
+      try {
+        started = await this.launch(team, member, task);
+      } finally {
+        this.starting.delete(member);
+        if (!started) {
+          member.status = team.status === "active" ? "idle" : "stopped";
+          member.currentTask = undefined;
+          if (task && isWorkingOn(member, task)) {
+            task.status = "pending";
+            task.owner = previousOwner;
+          }
+        }
+      }
+      await this.persist(team);
+      this.changed(team);
+    })();
+    this.starting.set(member, round);
+    return round;
+  }
+
+  /** Create the job of a claimed round. Returns false when the round is no longer wanted. */
+  private async launch(team: TeamRecord, member: TeamMember, task: TeamTask | undefined): Promise<boolean> {
     let conflicts: string[] = [];
     try {
       conflicts = await this.syncMember(team, member);
     } catch (error) {
       this.addLog(team, `${member.name}: could not update the worktree: ${String(error)}`);
     }
-    const inbox = member.inbox.map((text) => text.replace(/^\[wake\] /, ""));
+    const gitDir = await gitPathOf(member.worktree, "--git-dir");
+    const common = await gitPathOf(member.worktree, "--git-common-dir");
+    // The team may have been stopped, or the task cancelled, while the worktree was prepared.
+    if (team.status !== "active" || (task && !isWorkingOn(member, task))) return false;
+    const messages = member.inbox;
     member.inbox = [];
-    if (task) {
-      task.status = "in_progress";
-      task.owner = member.name;
-      task.updatedAt = Date.now();
-    }
+    const inbox = messages.map((text) => text.replace(/^\[wake\] /, ""));
     const remainingS = Math.floor((team.settings.deadline - Date.now()) / 1000);
     // Skip models that recently failed as unavailable.
     if (member.models) {
@@ -636,8 +687,6 @@ export class TeamManager {
       member.modelIndex = index;
       member.model = member.models[index];
     }
-    const gitDir = await gitPathOf(member.worktree, "--git-dir");
-    const common = await gitPathOf(member.worktree, "--git-common-dir");
     const spec: JobSpec = {
       task: task ? taskPrompt(team, member, task, conflicts, inbox) : messagePrompt(team, member, inbox),
       cwd: join(member.worktree, team.subdir),
@@ -673,10 +722,14 @@ export class TeamManager {
         token: member.token,
       },
     };
-    const job = await this.manager.create(spec, team.owner);
+    let job: Job;
+    try {
+      job = await this.manager.create(spec, team.owner);
+    } catch (error) {
+      member.inbox.unshift(...messages);
+      throw error;
+    }
     member.currentJob = job.id;
-    member.currentTask = task?.id;
-    member.status = "working";
     member.jobs.push(job.id);
     job.onChange(() => {
       if (job.hasPendingInput)
@@ -686,8 +739,7 @@ export class TeamManager {
       team,
       `${member.name} started ${task ? `${task.id} ${oneLine(task.title, 60)}` : "a message round"} (${job.id})`,
     );
-    await this.persist(team);
-    this.changed(team);
+    return true;
   }
 
   /** Bring the member's branch up to date with the integration branch. Returns files left in conflict. */
@@ -761,31 +813,41 @@ export class TeamManager {
     const team = this.teams.get(info.teamId) ?? (await this.mutable(info.teamId).catch(() => undefined));
     const member = team?.members.find((m) => m.name === info.member);
     if (!team || !member) return;
-    member.currentJob = undefined;
-    member.currentTask = undefined;
-    member.status = team.status === "active" ? "idle" : "stopped";
+    try {
+      await this.recordRound(team, member, s);
+    } finally {
+      // Not earlier: the member's worktree was in use until its work was merged.
+      member.currentJob = undefined;
+      member.currentTask = undefined;
+      member.status = team.status === "active" ? "idle" : "stopped";
+      await this.persist(team);
+      this.changed(team);
+    }
+    if (team.status === "active") await this.schedule(team);
+  }
+
+  /** Take over the outcome of a member's finished job: usage, merged work, and the task's new status. */
+  private async recordRound(team: TeamRecord, member: TeamMember, s: JobSnapshot): Promise<void> {
+    const info = s.spec.team;
     if (s.sessionFile) member.sessionFile = s.sessionFile;
     member.spentUsd += s.usage.costUsd;
     team.spentUsd += s.usage.costUsd;
 
-    const task = info.taskId ? team.tasks.find((t) => t.id === info.taskId) : undefined;
+    const task = info?.taskId ? team.tasks.find((t) => t.id === info.taskId) : undefined;
     // An unavailable model is not the task's fault: switch the member to its next model and try again.
     if (isProviderFailure(s) && member.models && (member.modelIndex ?? 0) < member.models.length - 1) {
       const from = member.models[member.modelIndex ?? 0];
       member.modelIndex = (member.modelIndex ?? 0) + 1;
       member.model = member.models[member.modelIndex];
       const note = `${from} unavailable (${(s.error ?? "").split("\n")[0]?.slice(0, 160)}); ${member.name} switches to ${member.model}`;
-      if (task && task.status === "in_progress") {
+      if (task && isWorkingOn(member, task)) {
         task.status = "pending";
         task.notes.push({ at: Date.now(), by: "pi-delegate", text: note });
       }
       this.addLog(team, note);
-      await this.persist(team);
-      this.changed(team);
-      if (team.status === "active") await this.schedule(team);
       return;
     }
-    if (task && task.status === "in_progress") {
+    if (task && isWorkingOn(member, task)) {
       const report = s.report;
       let conflicts: string[] = [];
       let files: string[] = [];
@@ -843,9 +905,6 @@ export class TeamManager {
     } else if (!task) {
       this.addLog(team, `${member.name} finished a message round (${s.state})`);
     }
-    await this.persist(team);
-    this.changed(team);
-    if (team.status === "active") await this.schedule(team);
   }
 
   // ---------------------------------------------------------------------------
@@ -996,6 +1055,11 @@ export class TeamManager {
       if (!this.teams.has(id) && !existsSync(join(this.config.teamsDir, id))) return id;
     }
   }
+}
+
+/** Whether the task is still this member's: not cancelled, nor passed on to another member. */
+function isWorkingOn(member: TeamMember, task: TeamTask): boolean {
+  return task.status === "in_progress" && task.owner === member.name;
 }
 
 async function gitPathOf(cwd: string, flag: "--git-dir" | "--git-common-dir"): Promise<string | undefined> {

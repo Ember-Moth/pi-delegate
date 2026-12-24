@@ -142,6 +142,30 @@ describe("daemon", () => {
     }
   });
 
+  test("resuming a recovered team twice at once starts its task once", async () => {
+    const home = tempDir();
+    const first = await startBridge({ home, env, keepDaemon: true });
+    const created = await first.call("pi_team_create", {
+      goal: "g",
+      cwd: repo(),
+      members: [{ name: "wes", profile: "worker" }],
+      tasks: [{ title: "Slow [scenario:slow]" }],
+    });
+    const teamId = /team-\w{6}/.exec(created.text)[0];
+    await first.close();
+    await killDaemonHard(home);
+
+    const second = await startBridge({ home, env });
+    try {
+      const resume = () => second.call("pi_team_resume", { team_id: teamId });
+      await Promise.all([resume(), resume(), resume()]);
+      const jobs = await second.call("pi_jobs", {});
+      assert.equal((jobs.text.match(/ · (starting|running|queued)/g) ?? []).length, 1, jobs.text);
+    } finally {
+      await second.close();
+    }
+  });
+
   test("an idle daemon with other settings is replaced; a busy one keeps serving with a note", async () => {
     const home = tempDir();
     const a = await startBridge({ home, env, keepDaemon: true });

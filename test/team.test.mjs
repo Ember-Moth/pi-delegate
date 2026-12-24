@@ -38,6 +38,15 @@ const teamIdFrom = (text) => /\b(team-[a-z0-9]{6})\b/.exec(text)[1];
 
 const teamRecord = (bridge, id) => JSON.parse(readFileSync(join(bridge.home, "teams", id, "team.json"), "utf8"));
 
+/** The prompts members got for a task (or, without an id, all prompts). */
+const promptsFor = (logFile, taskId) =>
+  readLog(logFile).filter(
+    (entry) =>
+      entry.kind === "command" &&
+      entry.type === "prompt" &&
+      (!taskId || new RegExp(`Your task ${taskId}:`).test(entry.message)),
+  );
+
 /** Poll pi_team_status (with wait_s) until `predicate(text)` holds. */
 async function waitFor(bridge, teamId, predicate, rounds = 40) {
   let last = "";
@@ -283,6 +292,89 @@ describe("teams", () => {
       const merged = await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
       assert.equal(merged.isError, false, merged.text);
       for (const file of ["a.txt", "committed-fix.txt", "review-fix.txt"]) assert.ok(existsSync(join(cwd, file)), file);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("each task is started once, also when tasks are added at the same time", async () => {
+    const { env, logFile } = setup();
+    const bridge = await startBridge({ env });
+    try {
+      const created = await bridge.call("pi_team_create", {
+        goal: "No duplicates",
+        cwd: repo(),
+        members: [{ name: "wes", profile: "worker" }],
+      });
+      const id = teamIdFrom(created.text);
+      const add = () => bridge.call("pi_team_tasks", { team_id: id, add: [{ title: "Nap [scenario:sleepy:500]" }] });
+      await Promise.all([add(), add(), add()]);
+      const working = teamRecord(bridge, id).members[0];
+      assert.equal(working.jobs.length, 1, "one job for the only member");
+      await waitFor(bridge, id, (text) => /· completed ·/.test(text) && /3\/3 tasks done/.test(text));
+      for (const task of ["T1", "T2", "T3"]) assert.equal(promptsFor(logFile, task).length, 1, task);
+      assert.equal(teamRecord(bridge, id).members[0].jobs.length, 3);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("many tasks and members: one job per task, nothing blocked", async () => {
+    const { env, logFile } = setup();
+    const bridge = await startBridge({ env });
+    try {
+      const cwd = repo();
+      const created = await bridge.call("pi_team_create", {
+        goal: "Twelve files",
+        cwd,
+        members: ["ann", "ben", "cat"].map((name) => ({ name, profile: "worker" })),
+        tasks: Array.from({ length: 12 }, (_, i) => ({ title: `File ${i} [scenario:team-edit:f${i}.txt]` })),
+      });
+      const id = teamIdFrom(created.text);
+      await waitFor(bridge, id, (text) => /· completed ·/.test(text));
+      const team = teamRecord(bridge, id);
+      assert.equal(promptsFor(logFile).length, 12);
+      assert.equal(team.members.flatMap((m) => m.jobs).length, 12);
+      assert.ok(team.tasks.every((task) => task.status === "done" && task.attempts === 0));
+      assert.ok(!team.log.some((entry) => /blocked|stalled/.test(entry.text)), JSON.stringify(team.log));
+      await bridge.call("pi_team_merge", { team_id: id, action: "apply" });
+      for (let i = 0; i < 12; i++) assert.ok(existsSync(join(cwd, `f${i}.txt`)), `f${i}.txt`);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  test("stopping a team while a member is being started leaves nobody working", async () => {
+    const { env } = setup();
+    const bridge = await startBridge({ env });
+    try {
+      const cwd = repo();
+      // Stop at different moments of the start: before, while the worktree is prepared, after the job exists.
+      const attempts = await Promise.allSettled(
+        [0, 10, 20, 30, 45, 60, 90, 150].map(async (delay) => {
+          const created = await bridge.call("pi_team_create", {
+            goal: "Stop early",
+            cwd,
+            members: [{ name: "wes", profile: "worker" }],
+          });
+          const id = teamIdFrom(created.text);
+          const adding = bridge.call("pi_team_tasks", { team_id: id, add: [{ title: "Slow [scenario:slow]" }] });
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          await bridge.call("pi_team_stop", { team_id: id, now: true });
+          const stopped = teamRecord(bridge, id);
+          await adding;
+          for (const { members, tasks } of [stopped, teamRecord(bridge, id)]) {
+            assert.equal(members[0].status, "stopped", `after ${delay} ms`);
+            assert.equal(members[0].currentJob, undefined, `after ${delay} ms`);
+            assert.equal(tasks[0].status, "pending", `after ${delay} ms`);
+          }
+          const merged = await bridge.call("pi_team_merge", { team_id: id, action: "discard" });
+          assert.equal(merged.isError, false, merged.text);
+        }),
+      );
+      for (const attempt of attempts) if (attempt.status === "rejected") throw attempt.reason;
+      const jobs = await bridge.call("pi_jobs", {});
+      assert.doesNotMatch(jobs.text, / · (running|queued|starting)/);
     } finally {
       await bridge.close();
     }
