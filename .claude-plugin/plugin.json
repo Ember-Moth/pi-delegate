@@ -9,5 +9,11 @@
   "homepage": "https://github.com/Ember-Moth/pi-delegate",
   "repository": "https://github.com/Ember-Moth/pi-delegate",
   "license": "MIT",
-  "keywords": ["pi", "sub-agent", "delegation", "mcp"]
+  "keywords": ["pi", "sub-agent", "delegation", "mcp"],
+  "mcpServers": {
+    "pi": {
+      "command": "sh",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/node.sh", "${CLAUDE_PLUGIN_ROOT}/dist/pi-bridge.mjs"]
+    }
+  }
 }
