@@ -375,11 +375,17 @@ export class TeamManager {
     return outcomes.join("; ");
   }
 
+  /** Stop assigning tasks. With `now`, also abort running jobs, even if the team was stopped before without it. */
   async stop(id: string, reason: string, now: boolean): Promise<TeamRecord> {
     const team = await this.mutable(id);
-    if (team.status === "stopped") return team;
-    this.setStatus(team, "stopped", reason);
-    clearTimeout(this.deadlineTimers.get(team.id));
+    if (team.status !== "stopped") {
+      this.setStatus(team, "stopped", reason);
+      clearTimeout(this.deadlineTimers.get(team.id));
+    } else if (now && team.members.some((m) => this.isBusy(m))) {
+      this.addLog(team, `stopping the members still working: ${reason}`);
+    } else {
+      return team;
+    }
     if (now) {
       for (const member of team.members) {
         // A round being prepared gives up, because the team is no longer active.
@@ -413,7 +419,8 @@ export class TeamManager {
     if (team.merged) throw new Error(`team ${id} was already ${team.merged}`);
     const working = team.members.filter((m) => this.isBusy(m));
     if (working.length > 0) {
-      throw new Error(`members are still working (${working.map((m) => m.name).join(", ")}); stop the team or wait`);
+      const names = working.map((m) => m.name).join(", ");
+      throw new Error(`members are still working (${names}); wait, or stop them: pi_team_stop with now: true`);
     }
     const record: WorktreeRecord = {
       rootId: team.id,

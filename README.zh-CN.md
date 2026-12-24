@@ -72,7 +72,7 @@ claude plugin update pi-delegate@pi-delegate
 | `pi_team_status`                  | 成员、任务板、给你的消息、待回答问题、团队分支；`wait_s` 会等到下一次变化。不传 `team_id` 时列出所有团队。 |
 | `pi_team_tasks`                   | 添加任务，或重新分配、重新打开、取消、标记完成、修改、加备注。                                             |
 | `pi_team_message`                 | 给某个成员或 `all` 发消息；`wake: true` 让空闲成员立刻开一轮来处理，`interrupt: true` 打断正在工作的成员。 |
-| `pi_team_stop` / `pi_team_resume` | 停止分配任务（`now: true` 同时中止正在进行的工作）；之后可恢复。                                           |
+| `pi_team_stop` / `pi_team_resume` | 停止分配任务（`now: true` 同时中止正在进行的工作，也可以停止后再补一次）；之后可恢复。                     |
 | `pi_team_merge`                   | 对团队分支执行应用、保留或丢弃，并删除团队的 worktree。                                                    |
 
 `pi_run` 参数：

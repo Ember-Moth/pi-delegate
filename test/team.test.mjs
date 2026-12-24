@@ -399,6 +399,49 @@ describe("teams", () => {
     }
   });
 
+  test("a stopped team whose members are still working can be stopped at once", async () => {
+    const { env } = setup();
+    const bridge = await startBridge({ env });
+    try {
+      const created = await bridge.call("pi_team_create", {
+        goal: "Stop in two steps",
+        cwd: repo(),
+        members: [
+          { name: "ann", profile: "worker" },
+          { name: "ben", profile: "worker" },
+        ],
+        tasks: [{ title: "Slow [scenario:slow]" }, { title: "Also slow [scenario:slow]" }],
+      });
+      const id = teamIdFrom(created.text);
+      await waitFor(bridge, id, (text) => /working on T1/.test(text) && /working on T2/.test(text));
+      await bridge.call("pi_team_stop", { team_id: id, reason: "enough for today" });
+      const draining = teamRecord(bridge, id);
+      assert.equal(draining.status, "stopped");
+      for (const member of draining.members) assert.ok(member.currentJob, "without now, running work goes on");
+      const refused = await bridge.call("pi_team_merge", { team_id: id, action: "discard" });
+      assert.match(refused.text, /still working \(ann, ben\); .*now: true/);
+
+      await bridge.call("pi_team_stop", { team_id: id, now: true });
+      const stopped = teamRecord(bridge, id);
+      for (const member of stopped.members) {
+        assert.equal(member.status, "stopped", member.name);
+        assert.equal(member.currentJob, undefined, member.name);
+      }
+      for (const task of stopped.tasks) assert.equal(task.status, "pending", task.id);
+      assert.equal(stopped.statusReason, "enough for today", "still why the team was stopped");
+      const jobs = await bridge.call("pi_jobs", {});
+      assert.doesNotMatch(jobs.text, / · (running|queued|starting)/);
+
+      // Once nobody works, stopping again changes nothing.
+      await bridge.call("pi_team_stop", { team_id: id, now: true });
+      assert.deepEqual(teamRecord(bridge, id), stopped);
+      const merged = await bridge.call("pi_team_merge", { team_id: id, action: "discard" });
+      assert.equal(merged.isError, false, merged.text);
+    } finally {
+      await bridge.close();
+    }
+  });
+
   test("the lead's edits in the integration worktree are part of the merge", async () => {
     const { env } = setup();
     const bridge = await startBridge({ env });

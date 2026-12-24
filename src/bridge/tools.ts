@@ -363,7 +363,7 @@ export const TOOLS: ToolDefinition[] = [
     name: "pi_team_stop",
     title: "Stop a team",
     description:
-      "Stop assigning tasks. With now: true, running member jobs are aborted too (their tasks go back to pending); otherwise they finish their current task. Resume later with pi_team_resume.",
+      "Stop assigning tasks. With now: true, running member jobs are aborted too (their tasks go back to pending); otherwise they finish their current task (call again with now: true to abort them after all). Resume later with pi_team_resume.",
     inputSchema: {
       team_id: z.string().min(1),
       now: z.boolean().optional().describe("Abort running member jobs. Default: false."),

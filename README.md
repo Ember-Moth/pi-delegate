@@ -72,7 +72,7 @@ The bundled `pi-delegation` skill teaches Claude when delegation pays off, how t
 | `pi_team_status`                  | Members, task board, messages for you, pending questions, team branch; `wait_s` waits for the next change. Without `team_id`, lists teams.      |
 | `pi_team_tasks`                   | Add tasks, or reassign, reopen, cancel, complete, edit, or annotate them.                                                                       |
 | `pi_team_message`                 | Message a member or `all`; `wake: true` starts a round for idle members, `interrupt: true` interrupts working ones.                             |
-| `pi_team_stop` / `pi_team_resume` | Stop assigning tasks (`now: true` also aborts running work); resume later.                                                                      |
+| `pi_team_stop` / `pi_team_resume` | Stop assigning tasks (`now: true` also aborts running work, at once or in a second call); resume later.                                         |
 | `pi_team_merge`                   | Apply, keep, or discard the team branch and remove the team's worktrees.                                                                        |
 
 `pi_run` parameters:

@@ -27037,11 +27037,17 @@ var TeamManager = class {
     this.changed(team);
     return outcomes.join("; ");
   }
+  /** Stop assigning tasks. With `now`, also abort running jobs, even if the team was stopped before without it. */
   async stop(id, reason, now) {
     const team = await this.mutable(id);
-    if (team.status === "stopped") return team;
-    this.setStatus(team, "stopped", reason);
-    clearTimeout(this.deadlineTimers.get(team.id));
+    if (team.status !== "stopped") {
+      this.setStatus(team, "stopped", reason);
+      clearTimeout(this.deadlineTimers.get(team.id));
+    } else if (now && team.members.some((m) => this.isBusy(m))) {
+      this.addLog(team, `stopping the members still working: ${reason}`);
+    } else {
+      return team;
+    }
     if (now) {
       for (const member of team.members) {
         await this.starting.get(member)?.catch(() => {
@@ -27073,7 +27079,8 @@ var TeamManager = class {
     if (team.merged) throw new Error(`team ${id} was already ${team.merged}`);
     const working = team.members.filter((m) => this.isBusy(m));
     if (working.length > 0) {
-      throw new Error(`members are still working (${working.map((m) => m.name).join(", ")}); stop the team or wait`);
+      const names = working.map((m) => m.name).join(", ");
+      throw new Error(`members are still working (${names}); wait, or stop them: pi_team_stop with now: true`);
     }
     const record2 = {
       rootId: team.id,
@@ -29039,7 +29046,7 @@ var TOOLS = [
   {
     name: "pi_team_stop",
     title: "Stop a team",
-    description: "Stop assigning tasks. With now: true, running member jobs are aborted too (their tasks go back to pending); otherwise they finish their current task. Resume later with pi_team_resume.",
+    description: "Stop assigning tasks. With now: true, running member jobs are aborted too (their tasks go back to pending); otherwise they finish their current task (call again with now: true to abort them after all). Resume later with pi_team_resume.",
     inputSchema: {
       team_id: string2().min(1),
       now: boolean2().optional().describe("Abort running member jobs. Default: false."),
